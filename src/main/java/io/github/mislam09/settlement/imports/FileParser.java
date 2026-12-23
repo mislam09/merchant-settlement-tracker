@@ -165,6 +165,9 @@ final class FileParser {
         }
         if (net == null) {
             net = gross.minus(fee);
+        } else if (fee.minor() < 0 && gross.plus(fee).equals(net)) {
+            // Some processors write what they keep as a negative fee. The net shows which convention applies.
+            fee = fee.negated();
         }
         return row(required(Field.ENTRY_ID, cells), type, text(Field.ORDER_REF, cells), text(Field.PARENT_ID, cells),
                 gross.minor(), fee.minor(), net.minor(), gross.currency(), created.date(), created.instant(),

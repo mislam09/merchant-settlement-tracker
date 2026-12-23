@@ -76,10 +76,14 @@ class RecordLoader {
                 + "where t.external_id = s.external_id and (t.import_id <> ? or t.line_no <> s.line_no)", importId, importId);
     }
 
+    /** The first row of the file that completes a record wins. A later one that says something else is a conflict. */
     private int fillBlanks(RecordTable table) {
         jdbc.update("update " + table.tableName() + " t set "
                 + each(table, ", ", c -> c.name() + " = coalesce(t." + c.name() + ", s." + c.name() + ")")
-                + " from staged s where s.external_id = t.external_id and s.outcome = 'COMPLETED'");
+                + " from (select distinct on (external_id) * from staged where outcome = 'COMPLETED' order by external_id, line_no) s "
+                + "where s.external_id = t.external_id");
+        jdbc.update("update staged s set outcome = 'CONFLICT' from " + table.tableName() + " t where t.external_id = s.external_id "
+                + "and s.outcome = 'COMPLETED' and (" + each(table, " or ", c -> "s." + c.name() + " <> t." + c.name()) + ")");
         return jdbc.queryForObject("select count(*) from staged where outcome = 'COMPLETED'", Integer.class);
     }
 
@@ -107,10 +111,12 @@ class RecordLoader {
                         + " appears earlier in this file with the same contents", null)));
     }
 
+    /** Reads the recorded entries, since a conflicting row may name a payout that nothing belongs to. */
     private void createMentionedPayouts(long importId) {
         jdbc.update("insert into payouts (external_id, currency, import_id, line_no) "
-                + "select distinct on (payout_ref) payout_ref, currency, ?, line_no from staged where payout_ref is not null "
-                + "order by payout_ref, line_no on conflict (external_id) do nothing", importId);
+                + "select distinct on (e.payout_ref) e.payout_ref, e.currency, ?, s.line_no "
+                + "from staged s join processor_entries e using (external_id) where e.payout_ref is not null "
+                + "order by e.payout_ref, s.line_no on conflict (external_id) do nothing", importId);
     }
 
     private static String each(RecordTable table, String separator, Function<Column, String> sql) {

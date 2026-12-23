@@ -55,6 +55,12 @@ public class ConflictStore {
         jdbc.update("update " + table.tableName() + " r set " + assignments + " from record_conflicts c, "
                 + "jsonb_populate_record(null::" + table.tableName() + ", c.incoming) n "
                 + "where c.id = ? and r.external_id = c.external_id", conflictId);
+        if (table == RecordTable.ENTRIES) {
+            jdbc.update("""
+                    insert into payouts (external_id, currency, import_id, line_no)
+                    select e.payout_ref, e.currency, c.import_id, c.line_no from record_conflicts c join processor_entries e using (external_id)
+                    where c.id = ? and e.payout_ref is not null on conflict (external_id) do nothing""", conflictId);
+        }
     }
 
     private RecordConflict describe(RecordTable table, ResultSet rs) throws SQLException {

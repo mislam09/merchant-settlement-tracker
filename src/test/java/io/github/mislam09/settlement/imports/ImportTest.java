@@ -122,6 +122,37 @@ class ImportTest extends IntegrationTest {
     }
 
     @Test
+    void twoRowsThatFillTheSameBlankDifferentlyAreAConflict() {
+        importFile("a.csv", PROCESSOR + "ch_1,charge,2026-12-01T16:00:00Z,1001,45.00,1.61,43.39,USD,\n");
+        ImportView later = importFile("b.csv", PROCESSOR + "ch_1,charge,2026-12-01T16:00:00Z,1001,45.00,1.61,43.39,USD,po_1\n"
+                + "ch_1,charge,2026-12-01T16:00:00Z,1001,45.00,1.61,43.39,USD,po_2\n");
+        assertThat(later).extracting(ImportView::completed, ImportView::conflicting).containsExactly(1, 1);
+        assertThat(jdbc.queryForObject("select payout_ref from processor_entries", String.class)).isEqualTo("po_1");
+    }
+
+    @Test
+    void anEntryThatMovesToAnotherPayoutIsAConflictAndLeavesNoTraceOfTheOldPayout() {
+        String row = "ch_1,charge,2026-12-01T16:00:00Z,1001,45.00,1.61,43.39,USD,";
+        importFile("a.csv", PROCESSOR + row + "po_7Hq2LmXc91\n");
+        importFile("b.csv", PROCESSOR + row + "po_9Kd4PwYt03\n");
+        assertThat(openTypes()).contains("CONFLICTING_RECORD");
+        assertThat(jdbc.queryForList("select external_id from payouts", String.class)).containsExactly("po_7Hq2LmXc91");
+
+        importFile("bank.csv", BANK + "2026-12-03,EXAMPLEPAY PO9KD4PWYT03,,43.39,USD\n");
+        review.useNewVersion(openDiscrepancy("CONFLICTING_RECORD"), "The processor moved it", "pat");
+        runJobs();
+        assertThat(jdbc.queryForList("select rule from match_groups where leg = 'SETTLEMENT'", String.class)).containsExactly("REFERENCE");
+    }
+
+    @Test
+    void readsFeesWrittenAsNegativeAmounts() {
+        importFile("a.csv", PROCESSOR + "ch_1,charge,2026-12-01T16:00:00Z,1001,45.00,-1.61,43.39,USD,\n"
+                + "ch_2,charge,2026-12-01T16:00:00Z,1002,45.00,-1.61,46.61,USD,\n");
+        assertThat(jdbc.queryForList("select fee_minor from processor_entries order by external_id", Long.class))
+                .as("the net shows whether a negative fee is a cost or a rebate").containsExactly(161L, -161L);
+    }
+
+    @Test
     void reportsBadRowsWithTheirLineAndImportsTheRest() {
         ImportView view = importFile("sales.csv", "\ufeff" + SALES
                 + "1001,2026-12-01 10:00,\"1,045.00\",USD,\"card\"\n"
