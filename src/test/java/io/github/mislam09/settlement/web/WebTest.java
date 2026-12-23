@@ -1,0 +1,167 @@
+package io.github.mislam09.settlement.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrlPattern;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import io.github.mislam09.settlement.IntegrationTest;
+import io.github.mislam09.settlement.csv.CsvReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+
+class WebTest extends IntegrationTest {
+
+    private static final RequestPostProcessor PAT = user("pat");
+
+    @Autowired
+    private MockMvc web;
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/", "/review", "/review.csv", "/review/1", "/matches", "/imports", "/reports", "/reports/2026-12/USD.csv", "/settings", "/status"})
+    void showsNothingWithoutSigningIn(String path) throws Exception {
+        web.perform(get(path)).andExpect(redirectedUrl("/login"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/review/1/accept", "/review/1/link", "/matches/1/break", "/imports", "/settings", "/reconcile", "/formats", "/logout"})
+    void refusesChangesWithoutACsrfToken(String path) throws Exception {
+        web.perform(post(path).with(PAT)).andExpect(status().isForbidden());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/review", "/matches", "/imports", "/reports", "/settings", "/formats", "/reports/2026-12/USD", "/review?month=2026-12&family=Missing&currency=USD&text=x",
+            "/review?status=OPEN&family=&month=&currency=&text="})
+    void everyPageWorksBeforeAnythingIsImported(String path) throws Exception {
+        web.perform(get(path).with(PAT)).andExpect(status().isOk());
+    }
+
+    @Test
+    void showsTextFromFilesAsTextEverywhere() throws Exception {
+        String attack = "<script>alert(1)</script><img src=x onerror=alert(2)>\"'";
+        String quoted = "\"" + attack.replace("\"", "\"\"") + "\"";
+        String unquoted = "EXAMPLEPAY " + attack.replace("\"", "");
+        importFile(attack + ".csv", "booked_on,description,reference,amount,currency\n2026-12-03," + unquoted + "," + quoted
+                + ",15.00,USD\n2026-12-03," + quoted + ",,x,USD\n");
+        importFile("p.csv", "payout_id,initiated_on,amount,currency\n" + quoted + ",2026-12-14,15.50,USD\n");
+        importFile("s.csv", "order_id,sold_at,amount,currency,tender\n" + quoted + ",2026-12-03,15.50,USD," + quoted + "\n");
+        importFile("c.csv", "entry_id,type,created_at,order_id,gross,fee,net,currency,payout_id\n" + quoted + ",charge,2026-12-14," + quoted
+                + ",15.00,0,15.00,USD," + quoted + "\n");
+        assertThat(openTypes()).isNotEmpty();
+        List<String> pages = new ArrayList<>(List.of("/review", "/imports", "/reports", "/reports/2026-12/USD", "/matches", "/matches?leg=SALES"));
+        jdbc.queryForList("select id from discrepancies", Long.class).forEach(id -> pages.add("/review/" + id));
+        jdbc.queryForList("select id from match_groups", Long.class).forEach(id -> pages.add("/matches/" + id));
+        jdbc.queryForList("select id from imports", Long.class).forEach(id -> pages.add("/imports/" + id));
+        StringBuilder all = new StringBuilder();
+        for (String page : pages) {
+            all.append(web.perform(get(page).with(PAT)).andExpect(status().isOk())
+                    .andExpect(header().string("Content-Security-Policy", containsString("default-src 'none'")))
+                    .andReturn().getResponse().getContentAsString());
+        }
+        assertThat(all.toString()).doesNotContain("<script>alert", "<img src=x").contains("&lt;script&gt;alert(1)");
+    }
+
+    @Test
+    void exportsNoCellThatASpreadsheetWouldRun() throws Exception {
+        importFile("bank.csv", "booked_on,description,reference,amount,currency\n2026-12-01,RENT,,-5.00,USD\n2026-12-14,RENT,,-5.00,USD\n");
+        importFile("p.csv", "payout_id,initiated_on,amount,currency\n=1+1,=cmd|x,5.00,USD\n\"=HYPERLINK(\"\"http://example.test\"\",\"\"x\"\")\",2026-12-01,15.50,USD\n");
+        long payouts = jdbc.queryForObject("select id from imports where kind = 'PAYOUTS'", Long.class);
+        List<String> cells = new ArrayList<>();
+        for (String export : List.of("/review.csv", "/imports/" + payouts + "/notes.csv", "/reports/2026-12/USD.csv")) {
+            byte[] content = web.perform(get(export).with(PAT)).andExpect(status().isOk())
+                    .andExpect(header().string("Content-Disposition", containsString("attachment")))
+                    .andReturn().getResponse().getContentAsByteArray();
+            new CsvReader(CsvReader.decode(content).text(), ',').forEachRemaining(row -> cells.addAll(row.fields()));
+        }
+        assertThat(cells).contains("Payout never reached the bank", "15.50", "-15.50", "'=1+1,=cmd|x,5.00,USD");
+        assertThat(cells).noneMatch(cell -> cell.matches("(?s)[=+@\\t\\r].*") || cell.matches("-.*[^0-9.].*"));
+    }
+
+    @Test
+    void aPersonCanWorkThroughAnAmbiguity() throws Exception {
+        importFile("p.csv", "payout_id,initiated_on,amount,currency\npo_7Hq2LmXc91,2026-12-01,150.00,USD\npo_9Kd4RtYw33,2026-12-01,150.00,USD\npo_StillOnItsWay1,2026-12-18,80.00,USD\n");
+        importFile("b.csv", "booked_on,description,amount,currency\n2026-12-03,EXAMPLEPAY A,150.00,USD\n2026-12-03,EXAMPLEPAY B,140.00,USD\n2026-12-20,RENT,-1.00,USD\n");
+        long id = openDiscrepancy("AMBIGUOUS_DEPOSIT");
+        long payout = jdbc.queryForObject("select id from payouts where external_id = 'po_7Hq2LmXc91'", Long.class);
+        long other = jdbc.queryForObject("select id from payouts where external_id = 'po_9Kd4RtYw33'", Long.class);
+        long line = jdbc.queryForObject("select id from bank_lines where amount_minor = 15000", Long.class);
+        long shorter = jdbc.queryForObject("select id from bank_lines where amount_minor = 14000", Long.class);
+        web.perform(get("/review/" + id).with(PAT)).andExpect(content().string(containsString("Link by hand")));
+
+        MockHttpServletRequestBuilder link = post("/review/" + id + "/link").with(PAT).with(csrf()).param("leg", "SETTLEMENT")
+                .param("record", "PAYOUT:" + payout, "BANK_LINE:" + line);
+        web.perform(link).andExpect(redirectedUrl("/review/" + id)).andExpect(flash().attributeExists("problem"));
+        web.perform(link.param("note", "Advice slip")).andExpect(redirectedUrl("/review/" + id)).andExpect(flash().attributeExists("notice"));
+        runJobs();
+        assertThat(openTypes()).containsExactly("MISSING_DEPOSIT", "UNEXPECTED_DEPOSIT");
+
+        long missing = openDiscrepancy("MISSING_DEPOSIT");
+        web.perform(post("/review/" + missing + "/link").with(PAT).with(csrf()).param("leg", "SETTLEMENT").param("note", "Short, says the bank")
+                .param("record", "PAYOUT:" + other, "BANK_LINE:" + shorter)).andExpect(flash().attributeExists("notice"));
+        runJobs();
+        assertThat(openTypes()).containsExactly("SHORT_DEPOSIT");
+
+        long shortfall = openDiscrepancy("SHORT_DEPOSIT");
+        String seen = jdbc.queryForObject("select fingerprint from discrepancies where id = ?", String.class, shortfall);
+        web.perform(post("/review/" + shortfall + "/accept").with(PAT).with(csrf()).param("seen", seen).param("note", "Wire fee"))
+                .andExpect(flash().attributeExists("notice"));
+        web.perform(get("/review").with(PAT)).andExpect(content().string(containsString("Everything is explained")));
+        web.perform(get("/review?status=ACCEPTED").with(PAT)).andExpect(content().string(containsString("Deposit smaller than the payout")));
+        web.perform(get("/review/" + shortfall).with(PAT)).andExpect(content().string(containsString("Wire fee")));
+        web.perform(get("/reports/2026-12/USD").with(PAT)).andExpect(content().string(not(containsString("Does not tie out"))));
+    }
+
+    @Test
+    void uploadsSeveralFilesAndReportsTheOnesItCannotUse() throws Exception {
+        web.perform(multipart("/imports").file(file("a.csv", "order_id,sold_at,amount,currency\n1,2026-12-01,5.00,USD\n"))
+                        .file(file("b.csv", "a,b\n1,2\n")).param("format", "").with(PAT).with(csrf()))
+                .andExpect(redirectedUrlPattern("/imports*")).andExpect(flash().attribute("problem", containsString("b.csv")));
+        runJobs();
+        assertThat(count("sales")).isEqualTo(1);
+        web.perform(get("/imports").with(PAT)).andExpect(content().string(containsString("a.csv")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/review/999999", "/matches/999999", "/imports/999999", "/nothing-here"})
+    void saysSoWhenAPageDoesNotExist(String path) throws Exception {
+        web.perform(get(path).with(PAT)).andExpect(status().isNotFound());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/review?month=yesterday", "/review/abc", "/reports/2026-13/USD", "/reports/2026-12/XXQ", "/matches?leg=NONE", "/review?status=%27"})
+    void rejectsAddressesThatMakeNoSense(String path) throws Exception {
+        web.perform(get(path).with(PAT)).andExpect(status().is4xxClientError());
+    }
+
+    @Test
+    void rejectsSettingsThatWouldBreakMatching() throws Exception {
+        web.perform(post("/settings").with(PAT).with(csrf()).param("zone", "Mars/Base").param("settlementDays", "3").param("payoutDays", "5")
+                .param("saleWindowMinutes", "15").param("bankDescriptors", "").param("offlineTenders", "cash").param("holidays", "2026-12-25"))
+                .andExpect(flash().attributeExists("problem"));
+        assertThat(jdbc.queryForObject("select business_zone from settings", String.class)).isEqualTo("America/Chicago");
+    }
+
+    private static MockMultipartFile file(String name, String content) throws IOException {
+        return new MockMultipartFile("files", name, "text/csv", content.getBytes(StandardCharsets.UTF_8));
+    }
+}
