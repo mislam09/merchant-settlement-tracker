@@ -86,6 +86,7 @@ class ImportController {
 
     @GetMapping("/imports/{id}/notes.csv")
     ResponseEntity<byte[]> notes(@PathVariable long id) {
+        queries.find(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         CsvWriter csv = new CsvWriter().row("line", "outcome", "reason", "row");
         for (NoteView note : queries.notes(id)) {
             csv.row(note.line(), note.outcome().toLowerCase(Locale.ROOT), note.message(), note.raw());

@@ -100,7 +100,7 @@ public class ReviewQueries {
         long total = jdbc.sql("select count(*) from discrepancies d" + where.sql()).params(where.params()).query(Long.class).single();
         List<Object> params = new ArrayList<>(where.params());
         params.add(PAGE_SIZE);
-        params.add((page - 1) * PAGE_SIZE);
+        params.add((page - 1L) * PAGE_SIZE);
         List<Item> items = jdbc.sql("select * from discrepancies d" + where.sql()
                         + " order by occurred_on desc, id desc limit ? offset ?")
                 .params(params).query(ReviewQueries::item).list();
@@ -196,7 +196,7 @@ public class ReviewQueries {
         long total = jdbc.sql("select count(*) from match_groups g" + where).params(leg.name(), ruleName, ruleName)
                 .query(Long.class).single();
         List<Group> groups = jdbc.sql(GROUPS + where + " group by g.id order by g.latest_on desc, g.id desc limit ? offset ?")
-                .params(leg.name(), ruleName, ruleName, PAGE_SIZE, (page - 1) * PAGE_SIZE).query(ReviewQueries::group).list();
+                .params(leg.name(), ruleName, ruleName, PAGE_SIZE, (page - 1L) * PAGE_SIZE).query(ReviewQueries::group).list();
         return new Page<>(groups, page, total);
     }
 

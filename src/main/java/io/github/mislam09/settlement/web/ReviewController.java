@@ -132,7 +132,11 @@ class ReviewController {
 
     private static RecordRef parseRef(String text) {
         String[] parts = text.split(":", 2);
-        return new RecordRef(RecordKind.valueOf(parts[0]), Long.parseLong(parts[1]));
+        try {
+            return new RecordRef(RecordKind.valueOf(parts[0]), Long.parseLong(parts[parts.length - 1]));
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Not a record: " + text, e);
+        }
     }
 
     private static String decide(long id, RedirectAttributes redirect, String success, Runnable decision) {

@@ -41,10 +41,14 @@ public final class CsvReader implements Iterator<CsvReader.Row> {
     }
 
     /**
-     * Strict UTF-8 first, with or without a byte order mark. Older bank exports are often Windows-1252,
-     * where every byte sequence is valid, so that is the fallback.
+     * Strict UTF-8 first, with or without a byte order mark, unless the mark says UTF-16. Older bank exports are
+     * often Windows-1252, where every byte sequence is valid, so that is the fallback.
      */
     public static Decoded decode(byte[] content) {
+        if (content.length >= 2 && (content[0] == (byte) 0xff && content[1] == (byte) 0xfe
+                || content[0] == (byte) 0xfe && content[1] == (byte) 0xff)) {
+            return new Decoded(new String(content, StandardCharsets.UTF_16), "UTF-16");
+        }
         String text;
         String charset = "UTF-8";
         try {

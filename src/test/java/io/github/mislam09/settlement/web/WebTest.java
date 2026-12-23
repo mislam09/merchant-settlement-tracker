@@ -142,7 +142,7 @@ class WebTest extends IntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/review/999999", "/matches/999999", "/imports/999999", "/nothing-here"})
+    @ValueSource(strings = {"/review/999999", "/matches/999999", "/imports/999999", "/imports/999999/notes.csv", "/nothing-here"})
     void saysSoWhenAPageDoesNotExist(String path) throws Exception {
         web.perform(get(path).with(PAT)).andExpect(status().isNotFound());
     }
@@ -151,6 +151,19 @@ class WebTest extends IntegrationTest {
     @ValueSource(strings = {"/review?month=yesterday", "/review/abc", "/reports/2026-13/USD", "/reports/2026-12/XXQ", "/matches?leg=NONE", "/review?status=%27"})
     void rejectsAddressesThatMakeNoSense(String path) throws Exception {
         web.perform(get(path).with(PAT)).andExpect(status().is4xxClientError());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"junk", "SALE:abc", "SHIP:1"})
+    void rejectsARecordThatTheFormCannotHaveSent(String record) throws Exception {
+        web.perform(post("/review/1/link").with(PAT).with(csrf()).param("leg", "SALES").param("record", record).param("note", "x"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/review", "/matches"})
+    void aPageFarBeyondTheEndIsEmpty(String path) throws Exception {
+        web.perform(get(path).param("page", String.valueOf(Integer.MAX_VALUE)).with(PAT)).andExpect(status().isOk());
     }
 
     @Test

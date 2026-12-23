@@ -63,6 +63,13 @@ class CsvReaderTest {
     }
 
     @Test
+    void readsTheUtf16ThatSpreadsheetsWrite() {
+        CsvReader.Decoded decoded = CsvReader.decode("\ufeffCaf\u00e9,5\n".getBytes(StandardCharsets.UTF_16LE));
+        assertThat(decoded.text()).isEqualTo("Caf\u00e9,5\n");
+        assertThat(decoded.charset()).isEqualTo("UTF-16");
+    }
+
+    @Test
     void fallsBackToWindows1252() {
         CsvReader.Decoded decoded = CsvReader.decode("Caf\u00e9 \u20ac5".getBytes(Charset.forName("windows-1252")));
         assertThat(decoded.text()).isEqualTo("Caf\u00e9 \u20ac5");
