@@ -87,8 +87,10 @@ class RecordLoader {
         String incoming = "jsonb_strip_nulls(jsonb_build_object("
                 + each(table, ", ", c -> "'" + c.name() + "', s." + c.name()) + "))";
         jdbc.update("insert into record_conflicts (kind, external_id, import_id, line_no, incoming) "
-                + "select ?, external_id, ?, line_no, " + incoming + " from staged s where outcome = 'CONFLICT' order by line_no "
-                + "on conflict do nothing", table.kind().name(), importId);
+                + "select distinct on (external_id, incoming) ?, external_id, ?, line_no, " + incoming + " as incoming from staged s "
+                + "where outcome = 'CONFLICT' order by external_id, incoming, line_no "
+                + "on conflict (kind, external_id, incoming) do update set decision = null, import_id = excluded.import_id, "
+                + "line_no = excluded.line_no where record_conflicts.decision = 'REPLACED'", table.kind().name(), importId);
         String differing = "concat_ws(', ', " + each(table, ", ", c -> "case when s." + c.name() + " <> t." + c.name()
                 + " then '" + c.label() + "' end") + ")";
         List<Note> conflicts = jdbc.query("select s.line_no, s.external_id, " + differing + " from staged s join "

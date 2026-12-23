@@ -41,10 +41,14 @@ public class ConflictStore {
         jdbc.update("update record_conflicts set decision = 'KEPT' where id = ?", conflictId);
     }
 
-    /** Overwrites the recorded values with the incoming ones. Values that the new version leaves blank stay. */
+    /**
+     * Overwrites the recorded values with the incoming ones. Values that the new version leaves blank stay. Earlier
+     * conflicts over the same record compared versions that no longer matter, so they end too.
+     */
     public void useIncoming(long conflictId) {
-        String kind = jdbc.queryForObject(
-                "update record_conflicts set decision = 'REPLACED' where id = ? returning kind", String.class, conflictId);
+        String kind = jdbc.queryForObject("select kind from record_conflicts where id = ?", String.class, conflictId);
+        jdbc.update("update record_conflicts c set decision = 'REPLACED' from record_conflicts used where used.id = ? "
+                + "and c.kind = used.kind and c.external_id = used.external_id and c.id <= used.id", conflictId);
         RecordTable table = RecordTable.of(ImportKind.valueOf(kind));
         String assignments = table.columns().stream().map(c -> c.name() + " = coalesce(n." + c.name() + ", r." + c.name() + ")")
                 .collect(Collectors.joining(", "));

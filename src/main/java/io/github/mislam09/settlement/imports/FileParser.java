@@ -18,6 +18,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.time.temporal.TemporalAccessor;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -33,7 +34,8 @@ final class FileParser {
 
     private static final int RAW_LIMIT = 500;
     private static final int TEXT_LIMIT = 500;
-    private static final DateTimeFormatter ISO_WITH_SPACE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm[:ss]");
+    private static final DateTimeFormatter ISO_WITH_SPACE = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm[:ss]")
+            .withResolverStyle(ResolverStyle.STRICT);
     private static final Map<String, String> ENTRY_TYPES = Map.ofEntries(
             Map.entry("charge", "CHARGE"), Map.entry("payment", "CHARGE"), Map.entry("sale", "CHARGE"),
             Map.entry("refund", "REFUND"), Map.entry("chargeback", "CHARGEBACK"), Map.entry("dispute", "CHARGEBACK"),

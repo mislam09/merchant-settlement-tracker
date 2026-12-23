@@ -3,6 +3,8 @@ package io.github.mislam09.settlement.imports;
 import io.github.mislam09.settlement.money.AmountParser.DecimalStyle;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.time.format.ResolverStyle;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -22,7 +24,9 @@ public record FileFormat(Long id, ImportKind kind, String name, char delimiter, 
         return new FileFormat(null, kind, "Standard", ',', DecimalStyle.POINT, null, null, null, Map.of());
     }
 
+    /** Strict, so that 30 February is an error. Strict parsing needs "u" for the year, while people write "y". */
     DateTimeFormatter dateFormatter() {
-        return datePattern == null ? null : DateTimeFormatter.ofPattern(datePattern, java.util.Locale.ENGLISH);
+        return datePattern == null ? null : DateTimeFormatter.ofPattern(datePattern.replace('y', 'u'), Locale.ENGLISH)
+                .withResolverStyle(ResolverStyle.STRICT);
     }
 }

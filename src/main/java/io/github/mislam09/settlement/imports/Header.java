@@ -1,11 +1,13 @@
 package io.github.mislam09.settlement.imports;
 
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /** Finds each field's column in a header row. Case, spaces and punctuation in column names do not matter. */
@@ -34,13 +36,19 @@ final class Header {
         return header;
     }
 
-    /** The one kind whose required columns are all present under their first name. */
+    /**
+     * The one kind whose required columns are all present, first under their documented names and otherwise under any
+     * name that is recognised. Names such as "date" fit several kinds, so more than one candidate means none.
+     */
     static Optional<ImportKind> detectKind(List<String> names) {
         List<String> present = names.stream().map(Header::normalise).toList();
-        List<ImportKind> kinds = java.util.Arrays.stream(ImportKind.values())
-                .filter(kind -> kind.required().stream()
-                        .allMatch(field -> present.contains(normalise(field.knownNames().getFirst()))))
-                .toList();
+        return onlyKind(field -> present.contains(normalise(field.knownNames().getFirst())))
+                .or(() -> onlyKind(field -> field.knownNames().stream().map(Header::normalise).anyMatch(present::contains)));
+    }
+
+    private static Optional<ImportKind> onlyKind(Predicate<Field> present) {
+        List<ImportKind> kinds = Arrays.stream(ImportKind.values())
+                .filter(kind -> kind.required().stream().allMatch(present)).toList();
         return kinds.size() == 1 ? Optional.of(kinds.getFirst()) : Optional.empty();
     }
 
