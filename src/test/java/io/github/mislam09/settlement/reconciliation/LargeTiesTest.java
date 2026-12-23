@@ -25,6 +25,14 @@ class LargeTiesTest extends IntegrationTest {
         assertThat(jdbc.queryForObject("select max(length(natural_key)) from discrepancies", Integer.class)).isLessThan(100);
     }
 
+    /** Otherwise the next run may be planned for empty tables and take minutes. */
+    @Test
+    void theDatabaseKnowsHowManyMatchesARunHasWritten() {
+        importFile("sales.csv", "order_id,sold_at,amount,currency\n" + rows(i -> "s" + i + "," + day(i) + ",4.50,USD\n"));
+        assertThat(jdbc.queryForObject("select reltuples from pg_class where oid = 'match_groups'::regclass", Integer.class)).isEqualTo(count("match_groups"));
+        assertThat(jdbc.queryForObject("select reltuples from pg_class where oid = 'match_members'::regclass", Integer.class)).isEqualTo(DAYS * PER_DAY);
+    }
+
     /** Within minutes of each other all day long, so there is no gap at which the tie could be divided. */
     @Test
     void aTieOfThousandsOfRecordsCanBeStored() {
