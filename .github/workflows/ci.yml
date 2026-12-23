@@ -24,7 +24,14 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: maven
+      # Unlike the cache of setup-java, this one is still used after pom.xml has changed.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.m2/wrapper
+          key: maven-${{ hashFiles('pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+          restore-keys: maven-
       - name: Build and test
         run: ./mvnw -B -ntp verify
       - name: Show failures
@@ -54,7 +61,9 @@ jobs:
           persist-credentials: false
       - name: Start from a fresh clone
         run: |
-          docker compose up -d --build
+          # Maven Central sometimes turns the shared runners away with status 429. What was loaded is kept for the next try.
+          for pause in 60 120 0; do docker compose build && break; sleep $pause; done
+          docker compose up -d
           curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors -o /dev/null http://127.0.0.1:18100/login
       - name: Show logs
         if: failure()
