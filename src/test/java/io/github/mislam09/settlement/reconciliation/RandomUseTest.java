@@ -58,7 +58,7 @@ class RandomUseTest extends IntegrationTest {
 
     private void decide(Random random) {
         Long item = any(random, "select id from discrepancies where status = 'OPEN' order by id");
-        switch (random.nextInt(6)) {
+        switch (random.nextInt(8)) {
             case 0 -> {
                 if (item != null) {
                     review.accept(item, jdbc.queryForObject("select fingerprint from discrepancies where id = ?", String.class, item), "Known", "sam");
@@ -80,6 +80,12 @@ class RandomUseTest extends IntegrationTest {
                 Long done = any(random, "select id from imports where status = 'DONE' order by id");
                 if (done != null) {
                     removal.request(done, "sam");
+                }
+            }
+            case 4, 5 -> {
+                Long tie = any(random, "select id from discrepancies where status = 'OPEN' and type in ('AMBIGUOUS_CHARGE', 'AMBIGUOUS_DEPOSIT') order by id");
+                if (tie != null) {
+                    review.settleAsGroup(tie, jdbc.queryForObject("select fingerprint from discrepancies where id = ?", String.class, tie), "Same total", "sam");
                 }
             }
             default -> {
@@ -123,8 +129,8 @@ class RandomUseTest extends IntegrationTest {
                             + random.nextInt(2) + "," + currency + (payoutIds ? "," + (random.nextInt(3) == 0 ? "" : payout) : "");
                 }
                 case 2 -> payout + "," + day + "," + (random.nextInt(8) == 0 ? "-" : "") + amount * 2 + "," + currency;
-                default -> day + ",EXAMPLEPAY " + (random.nextInt(3) == 0 ? "" : payout.substring(0, 8 + random.nextInt(4)))
-                        + (random.nextInt(4) == 0 ? " " + payout : "") + "," + amount * 2 + "," + currency;
+                default -> day + ",EXAMPLEPAY " + (random.nextInt(3) == 0 ? "" : payout.substring(0, 9 + random.nextInt(3)))
+                        + (random.nextInt(4) == 0 ? " po_Batch00" + random.nextInt(4) : "") + "," + amount * 2 + "," + currency;
             }).append('\n');
         }
         return rows.toString();

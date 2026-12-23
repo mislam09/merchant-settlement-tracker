@@ -107,7 +107,8 @@ class WebTest extends IntegrationTest {
         long other = jdbc.queryForObject("select id from payouts where external_id = 'po_9Kd4RtYw33'", Long.class);
         long line = jdbc.queryForObject("select id from bank_lines where amount_minor = 15000", Long.class);
         long shorter = jdbc.queryForObject("select id from bank_lines where amount_minor = 14000", Long.class);
-        web.perform(get("/review/" + id).with(PAT)).andExpect(content().string(containsString("Link by hand")));
+        web.perform(get("/review/" + id).with(PAT)).andExpect(content().string(containsString("Link by hand")))
+                .andExpect(content().string(not(containsString("Settle as a group"))));
 
         MockHttpServletRequestBuilder link = post("/review/" + id + "/link").with(PAT).with(csrf()).param("leg", "SETTLEMENT")
                 .param("record", "PAYOUT:" + payout, "BANK_LINE:" + line);
@@ -183,6 +184,28 @@ class WebTest extends IntegrationTest {
                 .andExpect(content().string(not(containsString("Remove this import"))));
         web.perform(get("/imports").with(PAT)).andExpect(content().string(containsString("Removed on")));
         web.perform(get("/review/" + unexpected).with(PAT)).andExpect(status().isOk());
+    }
+
+    @Test
+    void aLargeTieCanBeSettledOnItsPage() throws Exception {
+        StringBuilder sales = new StringBuilder("order_id,sold_at,amount,currency\n");
+        StringBuilder charges = new StringBuilder("entry_id,type,created_at,gross,currency\n");
+        for (int i = 0; i < 60; i++) {
+            sales.append(1000 + i).append(",2026-12-03,4.50,USD\n");
+            charges.append("ch_").append(i).append(",charge,2026-12-03,4.50,USD\n");
+        }
+        importFile("s.csv", sales.toString());
+        importFile("c.csv", charges.toString());
+        long tie = openDiscrepancy("AMBIGUOUS_CHARGE");
+        String page = web.perform(get("/review/" + tie).with(PAT)).andReturn().getResponse().getContentAsString();
+        assertThat(page).contains("Settle as a group").containsPattern("SALE:\\d+");
+        assertThat(page.split("name=\"record\"", -1)).as("every record can be ticked").hasSize(121);
+        String seen = jdbc.queryForObject("select fingerprint from discrepancies where id = ?", String.class, tie);
+        web.perform(post("/review/" + tie + "/settle-as-group").with(PAT).with(csrf()).param("seen", seen)).andExpect(flash().attributeExists("problem"));
+        web.perform(post("/review/" + tie + "/settle-as-group").with(PAT).with(csrf()).param("seen", seen).param("note", "One price"))
+                .andExpect(flash().attributeExists("notice"));
+        runJobs();
+        assertThat(openTypes()).doesNotContain("AMBIGUOUS_CHARGE");
     }
 
     @Test

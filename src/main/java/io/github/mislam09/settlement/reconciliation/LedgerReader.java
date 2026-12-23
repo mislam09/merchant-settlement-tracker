@@ -78,13 +78,14 @@ class LedgerReader {
     private List<ManualLink> links() {
         Map<Long, ManualLink> links = new LinkedHashMap<>();
         jdbc.sql("""
-                        select l.id, l.leg, l.created_by, r.record_kind, r.record_id
+                        select l.id, l.leg, l.created_by, l.as_group, r.record_kind, r.record_id
                         from manual_links l join manual_link_records r on r.link_id = l.id
                         where l.removed_at is null order by l.id, r.record_kind, r.record_id""")
                 .query(rs -> {
                     long id = rs.getLong("id");
                     if (!links.containsKey(id)) {
-                        links.put(id, new ManualLink(id, Leg.valueOf(rs.getString("leg")), new ArrayList<>(), rs.getString("created_by")));
+                        links.put(id, new ManualLink(id, Leg.valueOf(rs.getString("leg")), new ArrayList<>(), rs.getString("created_by"),
+                                rs.getBoolean("as_group")));
                     }
                     links.get(id).records().add(ref(rs, "record_kind", "record_id"));
                 });

@@ -17,6 +17,9 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntFunction;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -125,6 +128,40 @@ class ReviewDecisionsTest extends IntegrationTest {
                 where g.rule = 'MANUAL' order by m.record_kind desc""", Long.class)).containsExactly(payouts.get(0), lines.get(1));
         assertThatThrownBy(() -> review.link(id, Leg.SETTLEMENT, List.of(payout(payouts.get(0)), line(lines.get(0))), "Again", "pat"))
                 .hasMessageContaining("already linked by hand");
+    }
+
+    @Test
+    void aTieOfEqualSumsCanBeSettledAsAGroup() {
+        importFile("sales.csv", "order_id,sold_at,amount,currency\n" + rows(60, i -> 1000 + i + ",2026-12-03,4.50,USD"));
+        importFile("charges.csv", "entry_id,type,created_at,gross,currency\n" + rows(60, i -> "ch_" + i + ",charge,2026-12-03,4.50,USD"));
+        long tie = openDiscrepancy("AMBIGUOUS_CHARGE");
+        ReviewQueries.Detail detail = queries.detail(tie).orElseThrow();
+        assertThat(detail.canSettleAsGroup()).isTrue();
+        assertThat(detail.toLinkExpected()).hasSize(60);
+        assertThat(detail.toLinkActual()).hasSize(60);
+        assertThatThrownBy(() -> review.settleAsGroup(tie, "another state", "Cafe", "pat")).isInstanceOf(ReviewException.class);
+
+        review.settleAsGroup(tie, detail.item().fingerprint(), "Coffee at one price", "pat");
+        runJobs();
+        assertThat(openTypes()).doesNotContain("AMBIGUOUS_CHARGE");
+        importFile("more.csv", "order_id,sold_at,amount,currency\n2001,2026-12-03,4.50,USD\n");
+        assertThat(jdbc.queryForObject("select reason from match_groups where leg = 'SALES' and state = 'MATCHED'", String.class))
+                .contains("Settled as a group by pat", "Which record belongs to which is not known");
+    }
+
+    @Test
+    void aTieWithSomethingMissingCannotBeSettledAsAGroup() {
+        importFile("sales.csv", "order_id,sold_at,amount,currency\n" + rows(3, i -> 1000 + i + ",2026-12-03,4.50,USD"));
+        importFile("charges.csv", "entry_id,type,created_at,gross,currency\n" + rows(2, i -> "ch_" + i + ",charge,2026-12-03,4.50,USD"));
+        long tie = openDiscrepancy("AMBIGUOUS_CHARGE");
+        ReviewQueries.Detail detail = queries.detail(tie).orElseThrow();
+        assertThat(detail.canSettleAsGroup()).isFalse();
+        assertThatThrownBy(() -> review.settleAsGroup(tie, detail.item().fingerprint(), "Close enough", "pat"))
+                .isInstanceOf(ReviewException.class).hasMessageContaining("same amount");
+    }
+
+    private static String rows(int count, IntFunction<String> row) {
+        return IntStream.range(0, count).mapToObj(row).collect(Collectors.joining("\n", "", "\n"));
     }
 
     @Test

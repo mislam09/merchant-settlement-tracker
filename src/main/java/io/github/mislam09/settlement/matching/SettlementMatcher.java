@@ -188,7 +188,7 @@ final class SettlementMatcher {
             if (!unpaid.isEmpty()) {
                 batches.add(Batch.ofLinkedEntries(link.id(), unpaid));
             }
-            settle(MatchRule.MANUAL, "Linked by " + link.by() + ".", link.id(), List.copyOf(batches), deposits);
+            settle(MatchRule.MANUAL, link.reason(), link.id(), List.copyOf(batches), deposits);
         }
     }
 

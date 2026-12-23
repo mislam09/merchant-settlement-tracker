@@ -100,7 +100,7 @@ final class LedgerBuilder {
     }
 
     void link(Leg leg, RecordRef... refs) {
-        links.add(new ManualLink(nextId++, leg, Arrays.asList(refs), "pat"));
+        links.add(new ManualLink(nextId++, leg, Arrays.asList(refs), "pat", false));
     }
 
     void separate(RecordRef first, RecordRef second) {

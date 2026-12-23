@@ -104,7 +104,7 @@ final class SalesMatcher {
             }
             List<Sale> sales = take(openSales, link, RecordKind.SALE);
             List<Entry> charges = take(openCharges, link, RecordKind.ENTRY);
-            orders.add(new Order(MatchRule.MANUAL, "Linked by " + link.by() + ".", link.id(), sales, charges));
+            orders.add(new Order(MatchRule.MANUAL, link.reason(), link.id(), sales, charges));
         }
     }
 

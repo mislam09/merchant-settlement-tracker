@@ -167,8 +167,7 @@ public class ReviewService {
         obstacle(leg, views).ifPresent(reason -> {
             throw new ReviewException(reason);
         });
-        long linkId = jdbc.sql("insert into manual_links (leg, note, created_by) values (?, ?, ?) returning id")
-                .params(leg.name(), note.strip(), user).query(Long.class).single();
+        long linkId = createLink(leg, false, note, user);
         try {
             for (RecordRef ref : refs) {
                 jdbc.sql("insert into manual_link_records (link_id, leg, record_kind, record_id) values (?, ?, ?, ?)")
@@ -179,6 +178,42 @@ public class ReviewService {
         }
         log(discrepancyId, user, "LINKED", note);
         jobs.requestReconciliation();
+    }
+
+    /**
+     * Settles an ambiguity whose two sides add up to the same amount. Nothing is missing then, although nobody can
+     * say which record belongs to which.
+     *
+     * @param seen fingerprint of the facts the person was looking at
+     */
+    @Transactional
+    public void settleAsGroup(long id, String seen, String note, String user) {
+        requireNote(note);
+        lock.share();
+        Current current = lock(id);
+        if (!current.status().equals("OPEN") || !current.fingerprint().equals(seen)) {
+            throw new ReviewException("The records changed while you were looking at them. Check the new figures and decide again.");
+        }
+        boolean equal = jdbc.sql("select coalesce(expected_minor = actual_minor and expected_currency = actual_currency, false) from discrepancies where id = ?")
+                .param(id).query(Boolean.class).single();
+        if (!canSettleAsGroup(current.type()) || !equal) {
+            throw new ReviewException("Only records that add up to the same amount on both sides can be settled as a group.");
+        }
+        Leg leg = Leg.valueOf(jdbc.sql("select leg from discrepancies where id = ?").param(id).query(String.class).single());
+        long linkId = createLink(leg, true, note, user);
+        jdbc.sql("insert into manual_link_records (link_id, leg, record_kind, record_id) select ?, ?, record_kind, record_id from discrepancy_records where discrepancy_id = ?")
+                .params(linkId, leg.name(), id).update();
+        log(id, user, "SETTLED AS A GROUP", note);
+        jobs.requestReconciliation();
+    }
+
+    static boolean canSettleAsGroup(DiscrepancyType type) {
+        return type == DiscrepancyType.AMBIGUOUS_CHARGE || type == DiscrepancyType.AMBIGUOUS_DEPOSIT;
+    }
+
+    private long createLink(Leg leg, boolean asGroup, String note, String user) {
+        return jdbc.sql("insert into manual_links (leg, as_group, note, created_by) values (?, ?, ?, ?) returning id")
+                .params(leg.name(), asGroup, note.strip(), user).query(Long.class).single();
     }
 
     /** Undoes a match. A link made by hand is removed; an automatic match is forbidden from now on. */

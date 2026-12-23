@@ -32,6 +32,8 @@ public class ReviewQueries {
     public static final int PAGE_SIZE = 50;
     /** A payout can hold thousands of entries. The page shows this many and says how many there are. */
     private static final int RECORDS_SHOWN = 40;
+    /** Two sides of this length still fit into one form, for which the server accepts 1,000 fields. */
+    private static final int RECORDS_TO_CHOOSE = 400;
 
     /** Any field may be null, which means no restriction. */
     public record Filter(String status, String family, String currency, YearMonth month, String text) {
@@ -71,12 +73,14 @@ public class ReviewQueries {
     }
 
     /**
-     * @param linkable        records of this discrepancy that take part when linking by hand
+     * @param toLinkExpected  records of this discrepancy that take part when linking by hand
+     * @param canSettleAsGroup whether both sides of an ambiguity add up to the same amount
      * @param otherExpected   further unsettled records on the expected side
      * @param handLinkedGroup the group to break if these records are linked by hand, else null
      */
     public record Detail(Item item, Records expected, Records actual, List<Event> events, boolean canLink,
-                         List<RecordRef> linkable, List<RecordView> otherExpected, List<RecordView> otherActual,
+                         boolean canSettleAsGroup, List<RecordView> toLinkExpected, List<RecordView> toLinkActual,
+                         List<RecordView> otherExpected, List<RecordView> otherActual,
                          Long handLinkedGroup) {
     }
 
@@ -158,15 +162,23 @@ public class ReviewQueries {
         boolean canLink = ReviewService.canLink(item.type()) && item.status().equals("OPEN") && handLinked == null;
         List<RecordView> otherExpected = List.of();
         List<RecordView> otherActual = List.of();
-        List<RecordRef> linkable = List.of();
+        List<RecordView> toLinkExpected = List.of();
+        List<RecordView> toLinkActual = List.of();
         if (canLink) {
-            linkable = records.find(all).stream().filter(view -> view.canLinkOn(item.leg())).map(RecordView::ref).toList();
+            toLinkExpected = toLink(item.leg(), expected);
+            toLinkActual = toLink(item.leg(), actual);
             Money near = item.expected() != null ? item.expected() : item.actual();
             otherExpected = records.candidates(item.leg(), Side.EXPECTED, near, item.date(), all);
             otherActual = records.candidates(item.leg(), Side.ACTUAL, near, item.date(), all);
         }
         Records arrived = item.type() == DiscrepancyType.CONFLICTING_RECORD ? incoming(item.id(), expected.getFirst()) : shown(actual);
-        return new Detail(item, shown(expected), arrived, events, canLink, linkable, otherExpected, otherActual, handLinked);
+        boolean canSettleAsGroup = canLink && ReviewService.canSettleAsGroup(item.type()) && item.difference() != null && item.difference().minor() == 0;
+        return new Detail(item, shown(expected), arrived, events, canLink, canSettleAsGroup, toLinkExpected, toLinkActual, otherExpected,
+                otherActual, handLinked);
+    }
+
+    private List<RecordView> toLink(Leg leg, List<RecordRef> refs) {
+        return records.find(refs.stream().limit(RECORDS_TO_CHOOSE).toList()).stream().filter(view -> view.canLinkOn(leg)).toList();
     }
 
     private Records incoming(long id, RecordRef recorded) {

@@ -125,6 +125,13 @@ class ReviewController {
         return "redirect:/review/" + id;
     }
 
+    @PostMapping("/review/{id}/settle-as-group")
+    String settleAsGroup(@PathVariable long id, @RequestParam String seen, @RequestParam(required = false) String note, Principal user,
+                         RedirectAttributes redirect) {
+        return decide(id, redirect, "Settled as a group. The result appears once reconciliation has run.",
+                () -> service.settleAsGroup(id, seen, note, user.getName()));
+    }
+
     @PostMapping("/review/{id}/link")
     String link(@PathVariable long id, @RequestParam Leg leg, @RequestParam(required = false) List<String> record,
                 @RequestParam(required = false) String note, Principal user, RedirectAttributes redirect) {

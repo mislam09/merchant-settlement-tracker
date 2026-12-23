@@ -37,6 +37,16 @@
 
   <th:block th:unless="${item.type().family() == 'Ambiguous'}"><th:block th:replace="~{discrepancy :: accept}"></th:block></th:block>
 
+  <section th:if="${detail.canSettleAsGroup()}">
+    <h2>Settle as a group</h2>
+    <p>Both sides add up to the same amount, so nothing is missing. Settle them together if it does not matter which record belongs to which.</p>
+    <form class="stack" method="post" th:action="@{/review/{id}/settle-as-group(id=${item.id()})}">
+      <input type="hidden" name="seen" th:value="${item.fingerprint()}">
+      <label>Note <textarea name="note" rows="2" maxlength="1000" required></textarea></label>
+      <button type="submit">Settle all of them</button>
+    </form>
+  </section>
+
   <section th:if="${detail.canLink()}">
     <h2>Link by hand</h2>
     <p>Tick the records that belong together. If their amounts differ, the difference stays in review.</p>
@@ -45,16 +55,17 @@
       <div class="evidence">
         <fieldset>
           <legend th:text="${linkSides.expected()}">Payouts</legend>
-          <th:block th:each="record : ${detail.expected().shown()}" th:if="${detail.linkable().contains(record.ref())}"><th:block th:replace="~{discrepancy :: choice(${record}, ${item.type().family() != 'Ambiguous'})}"></th:block></th:block>
+          <th:block th:each="record : ${detail.toLinkExpected()}"><th:block th:replace="~{discrepancy :: choice(${record}, ${item.type().family() != 'Ambiguous'})}"></th:block></th:block>
           <th:block th:each="record : ${detail.otherExpected()}"><th:block th:replace="~{discrepancy :: choice(${record}, false)}"></th:block></th:block>
           <p class="empty" th:if="${detail.expected().total() == 0 and detail.otherExpected().isEmpty()}">No unsettled record in this currency.</p>
-          <p class="hint" th:if="${detail.expected().total() > detail.expected().shown().size()}">Only the records shown here can be ticked.</p>
+          <p class="hint" th:if="${detail.expected().total() > detail.toLinkExpected().size() and !detail.toLinkExpected().isEmpty()}"><span th:text="${detail.toLinkExpected().size()}">400</span> of <span th:text="${detail.expected().total()}">900</span> records can be ticked here.</p>
         </fieldset>
         <fieldset>
           <legend th:text="${linkSides.actual()}">Bank lines</legend>
-          <th:block th:each="record : ${detail.actual().shown()}" th:if="${detail.linkable().contains(record.ref())}"><th:block th:replace="~{discrepancy :: choice(${record}, ${item.type().family() != 'Ambiguous'})}"></th:block></th:block>
+          <th:block th:each="record : ${detail.toLinkActual()}"><th:block th:replace="~{discrepancy :: choice(${record}, ${item.type().family() != 'Ambiguous'})}"></th:block></th:block>
           <th:block th:each="record : ${detail.otherActual()}"><th:block th:replace="~{discrepancy :: choice(${record}, false)}"></th:block></th:block>
           <p class="empty" th:if="${detail.actual().total() == 0 and detail.otherActual().isEmpty()}">No unsettled record in this currency.</p>
+          <p class="hint" th:if="${detail.actual().total() > detail.toLinkActual().size() and !detail.toLinkActual().isEmpty()}"><span th:text="${detail.toLinkActual().size()}">400</span> of <span th:text="${detail.actual().total()}">900</span> records can be ticked here.</p>
         </fieldset>
       </div>
       <div class="stack">
