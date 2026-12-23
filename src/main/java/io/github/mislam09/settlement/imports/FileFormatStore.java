@@ -1,7 +1,6 @@
 package io.github.mislam09.settlement.imports;
 
 import io.github.mislam09.settlement.money.AmountParser.DecimalStyle;
-import io.github.mislam09.settlement.money.Money;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.DateTimeException;
@@ -44,9 +43,6 @@ public class FileFormatStore {
         }
         if (format.name().length() > LONGEST_NAME) {
             throw new IllegalArgumentException("The name is longer than " + LONGEST_NAME + " characters.");
-        }
-        if (format.defaultCurrency() != null) {
-            Money.exponent(format.defaultCurrency());
         }
         try {
             format.dateFormatter();

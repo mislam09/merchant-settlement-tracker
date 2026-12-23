@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockMultipartFile;
@@ -172,6 +173,14 @@ class WebTest extends IntegrationTest {
                 .param("saleWindowMinutes", "15").param("bankDescriptors", "").param("offlineTenders", "cash").param("holidays", "2026-12-25"))
                 .andExpect(flash().attributeExists("problem"));
         assertThat(jdbc.queryForObject("select business_zone from settings", String.class)).isEqualTo("America/Chicago");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"usd, notice, USD", "dollars, problem, "})
+    void savesTheCurrencyForFilesThatNameNone(String entered, String answer, String saved) throws Exception {
+        web.perform(post("/settings").with(PAT).with(csrf()).param("zone", "America/Chicago").param("settlementDays", "3").param("payoutDays", "5")
+                .param("saleWindowMinutes", "15").param("defaultCurrency", entered)).andExpect(flash().attributeExists(answer));
+        assertThat(jdbc.queryForObject("select default_currency from settings", String.class)).isEqualTo(saved);
     }
 
     private static MockMultipartFile file(String name, String content) throws IOException {

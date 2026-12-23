@@ -82,6 +82,9 @@ final class FileParser {
             throw new FileProblem("The header on line " + first.line() + " cannot be read: " + first.problem() + ".");
         }
         header = Header.read(first.fields(), format);
+        if (!header.has(Field.CURRENCY) && format.defaultCurrency() == null) {
+            throw new FileProblem("The file has no currency column. Set the currency for such files under Settings, and import it again.");
+        }
         List<ParsedRow> rows = new ArrayList<>();
         List<Note> notes = new ArrayList<>();
         while (reader.hasNext()) {
@@ -244,7 +247,7 @@ final class FileParser {
             currency = format.defaultCurrency();
         }
         if (currency == null) {
-            throw new IllegalArgumentException("The row has no currency, and the file format sets no default");
+            throw new IllegalArgumentException("The row has no currency, and the settings name none for such rows");
         }
         try {
             Money amount = AmountParser.parse(required(field, cells), currency.toUpperCase(Locale.ROOT), format.decimalStyle());

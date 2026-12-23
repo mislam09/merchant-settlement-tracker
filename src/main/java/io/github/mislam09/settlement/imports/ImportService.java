@@ -5,6 +5,7 @@ import io.github.mislam09.settlement.imports.ParsedFile.Note;
 import io.github.mislam09.settlement.jobs.JobHandler;
 import io.github.mislam09.settlement.jobs.JobQueue;
 import io.github.mislam09.settlement.jobs.JobType;
+import io.github.mislam09.settlement.settings.Settings;
 import io.github.mislam09.settlement.settings.SettingsStore;
 import java.util.ArrayList;
 import java.util.List;
@@ -92,9 +93,10 @@ public class ImportService implements JobHandler {
                 .query((rs, i) -> new StoredFile(ImportKind.valueOf(rs.getString("kind")),
                         rs.getObject("format_id", Long.class), rs.getBytes("content"))).single();
         FileFormat format = file.formatId() == null ? FileFormat.standard(file.kind()) : formats.get(file.formatId());
+        Settings current = settings.get();
         ParsedFile parsed;
         try {
-            parsed = FileParser.parse(file.content(), format, settings.get().businessZone());
+            parsed = FileParser.parse(file.content(), format.orCurrency(current.defaultCurrency()), current.businessZone());
         } catch (FileProblem problem) {
             markFailed(importId, problem.getMessage());
             return;

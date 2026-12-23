@@ -25,7 +25,7 @@ public class SettingsStore {
 
     public Settings get() {
         return jdbc.sql("select * from settings").query((rs, i) -> new Settings(
-                ZoneId.of(rs.getString("business_zone")), rs.getInt("settlement_days"), rs.getInt("payout_days"),
+                ZoneId.of(rs.getString("business_zone")), rs.getString("default_currency"), rs.getInt("settlement_days"), rs.getInt("payout_days"),
                 rs.getInt("sale_window_minutes"), texts(rs.getArray("bank_descriptors")),
                 texts(rs.getArray("offline_tenders")), dates(rs.getArray("holidays")))).single();
     }
@@ -34,9 +34,9 @@ public class SettingsStore {
     @Transactional
     public void update(Settings settings) {
         jdbc.sql("""
-                        update settings set business_zone = ?, settlement_days = ?, payout_days = ?, sale_window_minutes = ?,
+                        update settings set business_zone = ?, default_currency = ?, settlement_days = ?, payout_days = ?, sale_window_minutes = ?,
                             bank_descriptors = ?, offline_tenders = ?, holidays = ?::date[]""")
-                .params(settings.businessZone().getId(), settings.settlementDays(), settings.payoutDays(),
+                .params(settings.businessZone().getId(), settings.defaultCurrency(), settings.settlementDays(), settings.payoutDays(),
                         settings.saleWindowMinutes(), settings.bankDescriptors().toArray(String[]::new),
                         settings.offlineTenders().toArray(String[]::new),
                         settings.holidays().stream().sorted().map(LocalDate::toString).toArray(String[]::new))

@@ -24,6 +24,12 @@ public record FileFormat(Long id, ImportKind kind, String name, char delimiter, 
         return new FileFormat(null, kind, "Standard", ',', DecimalStyle.POINT, null, null, null, Map.of());
     }
 
+    /** This format, with a currency to fall back on if it names none itself. */
+    FileFormat orCurrency(String fallback) {
+        return defaultCurrency != null ? this
+                : new FileFormat(id, kind, name, delimiter, decimalStyle, datePattern, zone, fallback, columns);
+    }
+
     /** Strict, so that 30 February is an error. Strict parsing needs "u" for the year, while people write "y". */
     DateTimeFormatter dateFormatter() {
         return datePattern == null ? null : DateTimeFormatter.ofPattern(datePattern.replace('y', 'u'), Locale.ENGLISH)

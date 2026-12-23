@@ -5,6 +5,7 @@ import io.github.mislam09.settlement.imports.FileFormat;
 import io.github.mislam09.settlement.imports.FileFormatStore;
 import io.github.mislam09.settlement.imports.ImportKind;
 import io.github.mislam09.settlement.money.AmountParser.DecimalStyle;
+import io.github.mislam09.settlement.money.Money;
 import io.github.mislam09.settlement.settings.Settings;
 import io.github.mislam09.settlement.settings.SettingsStore;
 import java.time.DateTimeException;
@@ -40,11 +41,11 @@ class SettingsController {
     }
 
     @PostMapping("/settings")
-    String save(@RequestParam String zone, @RequestParam int settlementDays, @RequestParam int payoutDays, @RequestParam int saleWindowMinutes,
+    String save(@RequestParam String zone, @RequestParam(required = false) String defaultCurrency, @RequestParam int settlementDays, @RequestParam int payoutDays, @RequestParam int saleWindowMinutes,
                 @RequestParam(required = false) String bankDescriptors, @RequestParam(required = false) String offlineTenders,
                 @RequestParam(required = false) String holidays, RedirectAttributes redirect) {
         try {
-            store.update(new Settings(ZoneId.of(zone), between(0, 15, settlementDays, "Days until a deposit"),
+            store.update(new Settings(ZoneId.of(zone), currency(defaultCurrency), between(0, 15, settlementDays, "Days until a deposit"),
                     between(0, 60, payoutDays, "Days until a payout"), between(0, 1440, saleWindowMinutes, "Minutes between sale and charge"),
                     list(bankDescriptors), list(offlineTenders), list(holidays).stream().map(LocalDate::parse).distinct().toList()));
             redirect.addFlashAttribute("notice", "Saved. Everything is being reconciled again with the new settings.");
@@ -77,12 +78,21 @@ class SettingsController {
         try {
             formats.add(new FileFormat(null, kind, name == null ? "" : name, delimiter.equals("tab") ? '\t' : delimiter.charAt(0), decimalStyle,
                     datePattern, zone == null ? null : ZoneId.of(zone),
-                    defaultCurrency == null ? null : defaultCurrency.toUpperCase(Locale.ROOT), columns));
+                    currency(defaultCurrency), columns));
             redirect.addFlashAttribute("notice", "Saved. Choose this format when you import a file.");
         } catch (DateTimeException | IllegalArgumentException e) {
             redirect.addFlashAttribute("problem", "Nothing was saved. " + e.getMessage());
         }
         return "redirect:/formats?kind=" + kind;
+    }
+
+    private static String currency(String code) {
+        if (code == null) {
+            return null;
+        }
+        String upper = code.toUpperCase(Locale.ROOT);
+        Money.exponent(upper);
+        return upper;
     }
 
     private static int between(int least, int most, int value, String what) {

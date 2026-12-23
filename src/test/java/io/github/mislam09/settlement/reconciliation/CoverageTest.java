@@ -76,7 +76,7 @@ class CoverageTest extends IntegrationTest {
         importFile("sales.csv", "order_id,sold_at,amount,currency\n1001,2026-12-02T03:30:00Z,5.00,USD\n1002,2026-12-20T03:30:00Z,5.00,USD\n");
         assertThat(importQueries.coveredDates().getFirst().periods()).containsExactly(range("2026-12-01", "2026-12-19"));
         Settings now = settings.get();
-        settings.update(new Settings(ZoneId.of("Europe/Berlin"), now.settlementDays(), now.payoutDays(), now.saleWindowMinutes(),
+        settings.update(new Settings(ZoneId.of("Europe/Berlin"), now.defaultCurrency(), now.settlementDays(), now.payoutDays(), now.saleWindowMinutes(),
                 now.bankDescriptors(), now.offlineTenders(), now.holidays()));
         assertThat(importQueries.coveredDates().getFirst().periods()).containsExactly(range("2026-12-02", "2026-12-20"));
     }

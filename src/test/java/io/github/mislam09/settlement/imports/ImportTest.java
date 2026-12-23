@@ -209,6 +209,20 @@ class ImportTest extends IntegrationTest {
     }
 
     @Test
+    void aFileThatNamesNoCurrencyTakesTheOneFromTheSettings() {
+        String bank = "booked_on,amount,description\n2026-12-01,-900.00,RENT\n";
+        ImportView refused = importFile("bank.csv", bank);
+        assertThat(refused.status()).isEqualTo("FAILED");
+        assertThat(refused.failure()).contains("no currency column", "Settings");
+
+        jdbc.update("update settings set default_currency = 'EUR'");
+        assertThat(importFile("bank.csv", bank).added()).isEqualTo(1);
+        importFile("sales.csv", "order_id,sold_at,amount,currency\n1001,2026-12-01,45.00,\n1002,2026-12-01,45.00,USD\n");
+        assertThat(jdbc.queryForList("select currency from bank_lines union all select currency from sales order by 1", String.class))
+                .containsExactly("EUR", "EUR", "USD");
+    }
+
+    @Test
     void aFileWithoutTheNeededColumnsFailsAsAWholeAndMayBeSentAgain() {
         FileFormat format = new FileFormat(null, ImportKind.SALES, "Till", ',', DecimalStyle.POINT, null, null, null, Map.of(Field.AMOUNT, "Grand total"));
         formats.add(format);

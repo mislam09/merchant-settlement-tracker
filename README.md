@@ -44,7 +44,8 @@ commas can be described under Settings, File formats.
 | Bank statement | `booked_on`, and `amount` or `credit` with `debit` | `currency`, `description`, `reference`, `line_id` |
 
 Without `payout_id`, payouts are compared with the bank but not with the entries they are made of. Columns that are not
-recognised are named on the page of the import.
+recognised are named on the page of the import. Many bank exports have no `currency` column. Set the currency of such files
+in **Settings** first.
 
 Importing a file twice, or a file that overlaps an earlier one, adds nothing twice. Two identical bank lines in one file
 stay two lines. If a known id comes back with other contents, the recorded version stays and the difference goes to

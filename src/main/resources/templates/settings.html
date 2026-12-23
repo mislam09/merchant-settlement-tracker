@@ -16,6 +16,9 @@
       <input name="saleWindowMinutes" type="number" min="0" max="1440" required th:value="${settings.saleWindowMinutes()}"></label>
     <label>Tenders that the processor never sees
       <input name="offlineTenders" th:value="${#strings.listJoin(settings.offlineTenders(), ', ')}"></label>
+    <label>Currency of files that do not name one
+      <input name="defaultCurrency" maxlength="3" size="4" th:value="${settings.defaultCurrency()}" aria-describedby="currency">
+      <small id="currency">A code such as USD. Many bank statements leave it out. If this is empty, such files are not imported.</small></label>
     <label>Time zone of the business
       <input name="zone" required th:value="${settings.businessZone()}" aria-describedby="zone">
       <small id="zone">A name such as America/Chicago. It decides on which date a sale falls.</small></label>
