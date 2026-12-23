@@ -216,7 +216,7 @@ final class SettlementMatcher {
                 .filter(deposit -> sets.contains(deposit.line().ref()))
                 .collect(Collectors.groupingBy(deposit -> sets.find(deposit.line().ref())));
         batches.forEach((root, members) -> {
-            List<Deposit> naming = deposits.get(root);
+            List<Deposit> naming = withoutChanceNames(members, deposits.get(root));
             String reason = (naming.size() == 1 ? "The bank line names " : naming.size() + " bank lines name ")
                     + members.stream().map(Batch::describe).collect(Collectors.joining(" and ")) + ".";
             Set<Batch> rivals = new LinkedHashSet<>();
@@ -232,6 +232,22 @@ final class SettlementMatcher {
             }
         });
         otherCurrency.forEach(this::reportOtherCurrency);
+    }
+
+    /**
+     * A bank reference can be the shop's name on the statement and stand on every line. If one line has the exact amount of
+     * the payout, others that have only that in common with it are taken for lines that name nothing.
+     */
+    private List<Deposit> withoutChanceNames(List<Batch> named, List<Deposit> naming) {
+        Money expected = named.getFirst().expectedDeposit();
+        if (named.size() > 1 || naming.stream().noneMatch(deposit -> deposit.amount().equals(expected))
+                || sum(naming.stream().map(Deposit::amount).toList(), expected.currency()).equals(expected)) {
+            return naming;
+        }
+        Map<Boolean, List<Deposit>> byChance = naming.stream()
+                .collect(Collectors.partitioningBy(deposit -> deposit.hits().onlyLoose() && !deposit.amount().equals(expected)));
+        byChance.get(true).forEach(deposit -> openDeposits.put(deposit.line().id(), new Deposit(deposit.line(), PayoutReferences.Hits.NONE)));
+        return byChance.get(false);
     }
 
     private void matchByAmount(MatchRule rule, Function<Batch, DateRange> reach) {

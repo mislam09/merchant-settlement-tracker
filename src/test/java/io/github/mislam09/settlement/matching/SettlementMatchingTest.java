@@ -400,6 +400,32 @@ class SettlementMatchingTest {
         assertThat(repeated.reason()).contains("2 bank lines carry the start of the reference of payout po_7Hq2LmXc91");
     }
 
+    /** The shop's name on the statement has a number in it, and so far there is only one payout to compare it with. */
+    @Test
+    void aBankReferenceOnSeveralLinesNamesTheOneWithTheExactAmount() {
+        Payout payout = ledger.payout("po_1QWERTYU", "2026-12-01", "100.00", "CAFE1890");
+        BankLine exact = ledger.bank("2026-12-02", "100.00", "EXAMPLEPAY CAFE1890", null);
+        BankLine other = ledger.bank("2026-12-03", "75.00", "EXAMPLEPAY CAFE1890", null);
+        Outcome outcome = settlement();
+        assertMatched(outcome, MatchRule.REFERENCE, payout.ref(), exact.ref());
+        assertThat(outcome.discrepancies()).noneMatch(d -> d.type() == DiscrepancyType.OVER_DEPOSIT);
+        assertThat(groupOf(outcome, other.ref(), Leg.SETTLEMENT).members()).hasSize(1);
+    }
+
+    @Test
+    void aBankReferenceStillShowsADepositMadeTwiceOrInParts() {
+        Payout twice = ledger.payout("po_1QWERTYU", "2026-12-01", "100.00", "TRACE1890");
+        ledger.bank("2026-12-02", "100.00", "EXAMPLEPAY TRACE1890", null);
+        ledger.bank("2026-12-03", "100.00", "EXAMPLEPAY TRACE1890", null);
+        Payout parts = ledger.payout("po_2ASDFGHJ", "2026-12-01", "90.00", "TRACE2001");
+        ledger.bank("2026-12-02", "50.00", "EXAMPLEPAY TRACE2001", null);
+        ledger.bank("2026-12-02", "40.00", "EXAMPLEPAY TRACE2001", null);
+        Outcome outcome = settlement();
+        only(outcome, DiscrepancyType.DUPLICATE_DEPOSIT);
+        assertThat(groupOf(outcome, twice.ref(), Leg.SETTLEMENT).members()).hasSize(3);
+        assertThat(groupOf(outcome, parts.ref(), Leg.SETTLEMENT).state()).isEqualTo(State.MATCHED);
+    }
+
     @Test
     void saysWhichSideOfAnAmbiguityIsUnclear() {
         ledger.payout("po_7Hq2LmXc91", "2026-12-01", "100.00", null);

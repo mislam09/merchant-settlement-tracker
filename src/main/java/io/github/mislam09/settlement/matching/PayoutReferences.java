@@ -41,8 +41,14 @@ final class PayoutReferences {
      */
     record Hits(Set<Long> full, Set<Long> loose, Set<Long> shortened) {
 
+        static final Hits NONE = new Hits(Set.of(), Set.of(), Set.of());
+
         boolean isEmpty() {
             return full.isEmpty() && shortened.isEmpty();
+        }
+
+        boolean onlyLoose() {
+            return !loose.isEmpty() && loose.containsAll(full);
         }
     }
 
