@@ -43,9 +43,16 @@ public class RecordQueries {
     public List<RecordView> find(Collection<RecordRef> refs) {
         ZoneId zone = settings.get().businessZone();
         return refs.stream().collect(Collectors.groupingBy(RecordRef::kind)).entrySet().stream()
-                .flatMap(byKind -> select(byKind.getKey(), "r.id = any(?)", "", zone,
+                .flatMap(byKind -> select(byKind.getKey(), table(byKind.getKey()), "r.id = any(?)", "", zone,
                         (Object) byKind.getValue().stream().map(RecordRef::id).toArray(Long[]::new)).stream())
                 .sorted(Comparator.comparing(RecordView::date).thenComparing(RecordView::ref)).toList();
+    }
+
+    /** How the record would look with the contents that a later file gave for the same id. */
+    List<RecordView> asIncoming(RecordRef recorded, long conflictId) {
+        String source = "(select (jsonb_populate_record(t, c.incoming || jsonb_build_object('import_id', c.import_id, 'line_no', c.line_no))).* "
+                + "from " + table(recorded.kind()) + " t join record_conflicts c on c.id = " + conflictId + ")";
+        return select(recorded.kind(), source, "r.id = ?", "", settings.get().businessZone(), recorded.id());
     }
 
     public List<RecordView> ofGroup(long groupId) {
@@ -67,8 +74,9 @@ public class RecordQueries {
             case SALE, BANK_LINE -> "r.amount_minor";
         };
         String where = "r.currency = ? and not (r.id = any(?)) and coalesce(g.state, 'WAITING') <> 'MATCHED'"
-                + " and g.manual_link_id is null and abs(" + dateColumn(kind) + " - ?::date) <= " + CANDIDATE_DAYS + (kind == RecordKind.ENTRY ? " and r.type = 'CHARGE'" : "");
-        return select(kind, where, " order by abs(" + amount + " - ?), abs(" + dateColumn(kind) + " - ?::date), r.id limit " + CANDIDATES,
+                + " and g.manual_link_id is null and abs(" + dateColumn(kind) + " - ?::date) <= " + CANDIDATE_DAYS
+                + (kind == RecordKind.ENTRY ? " and r.type = 'CHARGE'" : "");
+        return select(kind, table(kind), where, " order by abs(" + amount + " - ?), abs(" + dateColumn(kind) + " - ?::date), r.id limit " + CANDIDATES,
                 settings.get().businessZone(), near.currency(), excluded, date, near.minor(), date);
     }
 
@@ -81,15 +89,18 @@ public class RecordQueries {
         };
     }
 
-    private List<RecordView> select(RecordKind kind, String where, String order, ZoneId zone, Object... params) {
-        String table = switch (kind) {
+    private static String table(RecordKind kind) {
+        return switch (kind) {
             case SALE -> "sales";
             case ENTRY -> "processor_entries";
             case PAYOUT -> "payouts";
             case BANK_LINE -> "bank_lines";
         };
+    }
+
+    private List<RecordView> select(RecordKind kind, String source, String where, String order, ZoneId zone, Object... params) {
         String leg = kind == RecordKind.SALE || kind == RecordKind.ENTRY ? "SALES" : "SETTLEMENT";
-        return jdbc.sql("select r.*, i.filename, " + dateColumn(kind) + " as shown_on, m.amount_minor as member_minor from " + table
+        return jdbc.sql("select r.*, i.filename, " + dateColumn(kind) + " as shown_on, m.amount_minor as member_minor from " + source
                         + " r join imports i on i.id = r.import_id left join match_members m on m.record_kind = '" + kind + "' and m.leg = '" + leg
                         + "' and m.record_id = r.id left join match_groups g on g.id = m.group_id where " + where + order)
                 .params(Arrays.asList(params)).query((rs, i) -> view(kind, rs, zone)).list();

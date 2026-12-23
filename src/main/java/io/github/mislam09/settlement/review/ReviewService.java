@@ -26,10 +26,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class ReviewService {
 
     private record Current(DiscrepancyType type, String status, String fingerprint, String key) {
-
-        long conflictId() {
-            return Long.parseLong(key.substring(key.lastIndexOf(':') + 1));
-        }
     }
 
     private record Match(Leg leg, Long linkId) {
@@ -63,7 +59,7 @@ public class ReviewService {
             throw new ReviewException("The records changed while you were looking at them. Check the new figures and decide again.");
         }
         if (current.type() == DiscrepancyType.CONFLICTING_RECORD) {
-            conflicts.keepRecorded(current.conflictId());
+            conflicts.keepRecorded(conflictId(current.key()));
         }
         setStatus(id, "ACCEPTED");
         log(id, user, "ACCEPTED", note);
@@ -87,7 +83,7 @@ public class ReviewService {
         if (current.type() != DiscrepancyType.CONFLICTING_RECORD || current.status().equals("RESOLVED")) {
             throw new ReviewException("There is no newer version to use.");
         }
-        conflicts.useIncoming(current.conflictId());
+        conflicts.useIncoming(conflictId(current.key()));
         setStatus(id, "RESOLVED");
         log(id, user, "REPLACED", note);
         jobs.requestReconciliation();
@@ -182,6 +178,11 @@ public class ReviewService {
         if (note.length() > 1_000) {
             throw new ReviewException("The note is longer than 1,000 characters.");
         }
+    }
+
+    /** The conflict that a discrepancy of type {@link DiscrepancyType#CONFLICTING_RECORD} is about. */
+    static long conflictId(String naturalKey) {
+        return Long.parseLong(naturalKey.substring(naturalKey.lastIndexOf(':') + 1));
     }
 
     /** Whether linking records by hand can settle this type. */

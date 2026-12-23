@@ -177,6 +177,11 @@ form .evidence { margin-bottom: 1rem; }
   .balance { grid-template-columns: 1fr; }
   .balance > div { border-right: 0; border-bottom: 1px solid var(--rule); }
   .problem-title { white-space: normal; }
+  .top nav { order: 1; flex-basis: 100%; gap: 0 1.1rem; }
+  .top nav a { padding: 0.5rem 0 calc(0.6rem - 3px); }
+  .top { padding-top: 0.5rem; }
+  .top .sign-out { margin-left: auto; }
+  .queue td:nth-child(2), .scroll td:first-child:has(a) { min-width: 15rem; }
 }
 
 @media print {

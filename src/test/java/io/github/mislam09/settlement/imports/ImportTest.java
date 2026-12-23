@@ -80,6 +80,8 @@ class ImportTest extends IntegrationTest {
             assertThat(note.line()).isEqualTo(2);
             assertThat(note.message()).contains("1001", "different amount");
         });
+        assertThat(reviewQueries.detail(openDiscrepancy("CONFLICTING_RECORD")).orElseThrow().actual().shown()).singleElement()
+                .satisfies(view -> assertThat(view.amount().minor()).isEqualTo(5400));
         assertThat(jdbc.queryForObject("select reason from discrepancies where type = 'CONFLICTING_RECORD'", String.class))
                 .contains("Line 2 of b.csv", "amount was 45.00 USD and is now 54.00 USD");
 

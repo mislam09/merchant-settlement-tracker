@@ -165,7 +165,13 @@ public class ReviewQueries {
             otherExpected = records.candidates(item.leg(), Side.EXPECTED, near, item.date(), all);
             otherActual = records.candidates(item.leg(), Side.ACTUAL, near, item.date(), all);
         }
-        return new Detail(item, shown(expected), shown(actual), events, canLink, linkable, otherExpected, otherActual, handLinked);
+        Records arrived = item.type() == DiscrepancyType.CONFLICTING_RECORD ? incoming(item.id(), expected.getFirst()) : shown(actual);
+        return new Detail(item, shown(expected), arrived, events, canLink, linkable, otherExpected, otherActual, handLinked);
+    }
+
+    private Records incoming(long id, RecordRef recorded) {
+        String key = jdbc.sql("select natural_key from discrepancies where id = ?").param(id).query(String.class).single();
+        return new Records(records.asIncoming(recorded, ReviewService.conflictId(key)), 1);
     }
 
     private Records shown(List<RecordRef> refs) {

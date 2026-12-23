@@ -57,7 +57,6 @@ public class Format {
 
     public String count(long number, String singular) {
         String formatted = String.format(Locale.ROOT, "%,d", number);
-        return formatted + " " + (number == 1 ? singular : singular.endsWith("y")
-                ? singular.substring(0, singular.length() - 1) + "ies" : singular + "s");
+        return formatted + " " + (number == 1 ? singular : singular + (singular.endsWith("h") ? "es" : "s"));
     }
 }
