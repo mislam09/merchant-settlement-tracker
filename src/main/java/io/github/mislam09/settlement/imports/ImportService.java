@@ -1,12 +1,12 @@
 package io.github.mislam09.settlement.imports;
 
+import io.github.mislam09.settlement.Sha256;
 import io.github.mislam09.settlement.imports.ParsedFile.Note;
 import io.github.mislam09.settlement.jobs.JobHandler;
 import io.github.mislam09.settlement.jobs.JobQueue;
 import io.github.mislam09.settlement.jobs.JobType;
 import io.github.mislam09.settlement.settings.SettingsStore;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -58,7 +58,7 @@ public class ImportService implements JobHandler {
         ImportKind kind = formatId != null ? formats.get(formatId).kind()
                 : FileParser.detectKind(content).orElseThrow(() -> new IllegalArgumentException(filename
                         + " does not have the columns of a known file type. Check the header row, or describe the file under File formats."));
-        String sha256 = HexFormat.of().formatHex(FileParser.sha256(content));
+        String sha256 = Sha256.hex(content);
         Optional<Long> created = jdbc.sql("""
                         insert into imports (kind, format_id, filename, sha256, content, uploaded_by) values (?, ?, ?, ?, ?, ?)
                         on conflict do nothing returning id""")

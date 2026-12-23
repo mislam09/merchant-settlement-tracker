@@ -226,4 +226,40 @@ class SalesMatchingTest {
         ledger.separate(charge.ref(), sale.ref());
         assertThat(types(sales())).containsExactly(DiscrepancyType.SALE_NOT_CHARGED, DiscrepancyType.CHARGE_WITHOUT_SALE);
     }
+
+    /** With dates only, each day touches the next, and a daily price must not turn the month into one question. */
+    @Test
+    void judgesEachDayByItselfWhenThereAreNoTimes() {
+        Sale monday = ledger.sale("1001", "2026-12-07", "4.50");
+        Entry mondayCharge = ledger.charge("ch_1", null, "2026-12-07", "4.50", "0", null);
+        Sale tuesday = ledger.sale("1002", "2026-12-08", "4.50");
+        Sale tuesdayToo = ledger.sale("1003", "2026-12-08", "4.50");
+        Entry tuesdayCharge = ledger.charge("ch_2", null, "2026-12-08", "4.50", "0", null);
+        Outcome outcome = sales();
+        assertMatched(outcome, MatchRule.AMOUNT_IN_WINDOW, monday.ref(), mondayCharge.ref());
+        Discrepancy found = only(outcome, DiscrepancyType.AMBIGUOUS_CHARGE);
+        assertThat(found.expectedRecords()).containsExactly(tuesday.ref(), tuesdayToo.ref());
+        assertThat(found.actualRecords()).containsExactly(tuesdayCharge.ref());
+    }
+
+    @Test
+    void looksAtTheNextDayTogetherWithADayThatHasOnlyOneSide() {
+        ledger.sale("1001", "2026-12-07", "4.50");
+        ledger.sale("1002", "2026-12-08", "4.50");
+        ledger.charge("ch_1", null, "2026-12-08", "4.50", "0", null);
+        ledger.charge("ch_2", null, "2026-12-09", "4.50", "0", null);
+        Discrepancy found = only(sales(), DiscrepancyType.AMBIGUOUS_CHARGE);
+        assertThat(found.expectedRecords()).hasSize(2);
+        assertThat(found.actualRecords()).as("the processor may date everything a day later").hasSize(2);
+    }
+
+    @Test
+    void aSeparatedPairOfOneDayIsNotMatchedBecauseItIsTheOnlyOne() {
+        Sale monday = ledger.sale("1001", "2026-12-07", "4.50");
+        Entry mondayCharge = ledger.charge("ch_1", null, "2026-12-07", "4.50", "0", null);
+        ledger.sale("1002", "2026-12-08", "4.50");
+        ledger.charge("ch_2", null, "2026-12-08", "4.50", "0", null);
+        ledger.separate(monday.ref(), mondayCharge.ref());
+        assertThat(only(sales(), DiscrepancyType.AMBIGUOUS_CHARGE).expectedRecords()).hasSize(2);
+    }
 }

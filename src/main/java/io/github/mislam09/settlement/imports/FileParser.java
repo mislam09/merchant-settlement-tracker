@@ -1,14 +1,12 @@
 package io.github.mislam09.settlement.imports;
 
+import io.github.mislam09.settlement.Sha256;
 import io.github.mislam09.settlement.csv.CsvReader;
 import io.github.mislam09.settlement.imports.ParsedFile.Note;
 import io.github.mislam09.settlement.imports.ParsedFile.Outcome;
 import io.github.mislam09.settlement.imports.ParsedFile.ParsedRow;
 import io.github.mislam09.settlement.money.AmountParser;
 import io.github.mislam09.settlement.money.Money;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -23,7 +21,6 @@ import java.time.temporal.TemporalAccessor;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -221,16 +218,8 @@ final class FileParser {
     private String lineIdentity(LocalDate booked, Money amount, String description, String reference) {
         String contents = String.join("\u001f", booked.toString(), amount.toString(), String.valueOf(description),
                 String.valueOf(reference));
-        String digest = HexFormat.of().formatHex(sha256(contents.getBytes(StandardCharsets.UTF_8)), 0, 16);
+        String digest = Sha256.shortHex(contents);
         return "line:" + digest + ":" + identicalLines.merge(digest, 1, Integer::sum);
-    }
-
-    static byte[] sha256(byte[] content) {
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(content);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     private String required(Field field, List<String> cells) {

@@ -93,7 +93,7 @@ class RecordLoader {
         jdbc.update("insert into record_conflicts (kind, external_id, import_id, line_no, incoming) "
                 + "select distinct on (external_id, incoming) ?, external_id, ?, line_no, " + incoming + " as incoming from staged s "
                 + "where outcome = 'CONFLICT' order by external_id, incoming, line_no "
-                + "on conflict (kind, external_id, incoming) do update set decision = null, import_id = excluded.import_id, "
+                + "on conflict (kind, external_id, md5(incoming::text)) do update set decision = null, import_id = excluded.import_id, "
                 + "line_no = excluded.line_no where record_conflicts.decision = 'REPLACED'", table.kind().name(), importId);
         String differing = "concat_ws(', ', " + each(table, ", ", c -> "case when s." + c.name() + " <> t." + c.name()
                 + " then '" + c.label() + "' end") + ")";

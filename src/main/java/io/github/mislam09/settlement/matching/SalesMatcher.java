@@ -23,6 +23,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -48,6 +49,9 @@ final class SalesMatcher {
 
     private record OtherCurrency(Sale sale, Entry charge) {
     }
+
+    /** A window of up to 24 hours can touch a third date when a day is short because the clocks change. */
+    private static final int MOST_DAYS_APART = 2;
 
     private final Ledger ledger;
     private final Rules rules;
@@ -163,19 +167,58 @@ final class SalesMatcher {
         List<Entry> charges = openCharges.values().stream().filter(charge -> charge.orderRef() == null).toList();
         List<Pairing.Component<Sale, Entry>> ambiguous = new ArrayList<>();
         for (var component : Pairing.components(sales, charges, Sale::amount, Entry::gross,
+                sale -> new DateRange(sale.date().minusDays(MOST_DAYS_APART), sale.date().plusDays(MOST_DAYS_APART)), Entry::date,
                 (sale, charge) -> closeInTime(sale, charge) && !separated(sale, charge))) {
             component.left().forEach(sale -> openSales.remove(sale.id()));
             component.right().forEach(charge -> openCharges.remove(charge.id()));
             if (component.isOnlyChoice()) {
-                Sale sale = component.left().getFirst();
-                String reason = "The only sale and the only charge of " + sale.amount() + " "
-                        + closeness(sale, component.right().getFirst()) + ". The charge carries no order number.";
-                orders.add(new Order(MatchRule.AMOUNT_IN_WINDOW, reason, null, component.left(), component.right()));
-            } else {
-                ambiguous.add(component);
+                matchOnlyChoice(component, closeness(component.left().getFirst(), component.right().getFirst()));
+                continue;
+            }
+            for (var tie : byDay(component)) {
+                if (tie.isOnlyChoice()) {
+                    matchOnlyChoice(tie, "on " + tie.left().getFirst().date());
+                } else {
+                    ambiguous.add(tie);
+                }
             }
         }
         return ambiguous;
+    }
+
+    private void matchOnlyChoice(Pairing.Component<Sale, Entry> pair, String where) {
+        String reason = "The only sale and the only charge of " + pair.left().getFirst().amount() + " " + where
+                + ". The charge carries no order number.";
+        orders.add(new Order(MatchRule.AMOUNT_IN_WINDOW, reason, null, pair.left(), pair.right()));
+    }
+
+    /**
+     * Without times, every day is close to the next, and a price that sells daily would become one tie that never
+     * ends. The same day is better evidence than the day after, so each day is judged by itself. A day is joined to
+     * its neighbours if it has records on one side only, or a pair that a person has separated, because what
+     * settles those can only be found there.
+     */
+    private List<Pairing.Component<Sale, Entry>> byDay(Pairing.Component<Sale, Entry> tie) {
+        if (tie.left().stream().anyMatch(sale -> sale.at() != null) && tie.right().stream().anyMatch(charge -> charge.at() != null)) {
+            return List.of(tie);
+        }
+        Map<LocalDate, List<Sale>> sales = tie.left().stream().collect(Collectors.groupingBy(Sale::date));
+        Map<LocalDate, List<Entry>> charges = tie.right().stream().collect(Collectors.groupingBy(Entry::date));
+        DisjointSets<LocalDate> days = new DisjointSets<>();
+        Set<LocalDate> all = new TreeSet<>(sales.keySet());
+        all.addAll(charges.keySet());
+        for (LocalDate day : all) {
+            days.union(day, day);
+            boolean complete = sales.containsKey(day) && charges.containsKey(day) && sales.get(day).stream()
+                    .noneMatch(sale -> charges.get(day).stream().anyMatch(charge -> separated(sale, charge)));
+            if (!complete) {
+                Stream.of(day.minusDays(1), day.plusDays(1)).filter(all::contains).forEach(next -> days.union(day, next));
+            }
+        }
+        return all.stream().collect(Collectors.groupingBy(days::find, LinkedHashMap::new, Collectors.toList())).values().stream()
+                .map(joined -> new Pairing.Component<>(
+                        joined.stream().flatMap(day -> sales.getOrDefault(day, List.of()).stream()).toList(),
+                        joined.stream().flatMap(day -> charges.getOrDefault(day, List.of()).stream()).toList())).toList();
     }
 
     private boolean closeInTime(Sale sale, Entry charge) {

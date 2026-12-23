@@ -14,6 +14,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
@@ -87,6 +88,16 @@ class ImportTest extends IntegrationTest {
 
         importFile("c.csv", SALES + "1001,2026-12-01 10:00,54.00,USD,card\n1002,2026-12-01 10:00,1.00,USD,card\n");
         assertThat(count("record_conflicts")).as("the same difference is raised once").isEqualTo(1);
+    }
+
+    @Test
+    void keepsAConflictHoweverLongItsTextIs() {
+        String text = new Random(1).ints(1_300, 0x4e00, 0x9fff).collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
+        String row = "2026-12-01," + text.substring(0, 450) + "," + text.substring(450, 900) + "," + text.substring(900, 1_300);
+        importFile("a.csv", "booked_on,description,reference,line_id,amount,currency\n" + row + ",5.00,USD\n");
+        ImportView resent = importFile("b.csv", "booked_on,description,reference,line_id,amount,currency\n" + row + ",6.00,USD\n");
+        assertThat(resent.conflicting()).isEqualTo(1);
+        assertThat(openTypes()).contains("CONFLICTING_RECORD");
     }
 
     @Test

@@ -1,5 +1,6 @@
 package io.github.mislam09.settlement.matching;
 
+import io.github.mislam09.settlement.Sha256;
 import io.github.mislam09.settlement.matching.Discrepancy.Effect;
 import io.github.mislam09.settlement.money.Money;
 import java.time.LocalDate;
@@ -40,8 +41,9 @@ final class Results {
                 expectedRecords.stream().sorted().toList(), actualRecords.stream().sorted().toList(), effects, date);
     }
 
+    /** Of a fixed length, because a tie can hold thousands of records and the key is indexed. */
     static String keyOf(Collection<RecordRef> refs) {
-        return refs.stream().sorted().map(RecordRef::toString).collect(Collectors.joining("+"));
+        return Sha256.shortHex(refs.stream().sorted().map(RecordRef::toString).collect(Collectors.joining("+")));
     }
 
     static LocalDate latest(Collection<LocalDate> dates) {

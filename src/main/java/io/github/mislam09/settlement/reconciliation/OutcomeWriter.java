@@ -1,5 +1,6 @@
 package io.github.mislam09.settlement.reconciliation;
 
+import io.github.mislam09.settlement.Sha256;
 import io.github.mislam09.settlement.db.BulkCopy;
 import io.github.mislam09.settlement.matching.Discrepancy;
 import io.github.mislam09.settlement.matching.MatchGroup;
@@ -7,11 +8,7 @@ import io.github.mislam09.settlement.matching.Outcome;
 import io.github.mislam09.settlement.matching.RecordKind;
 import io.github.mislam09.settlement.matching.RecordRef;
 import io.github.mislam09.settlement.money.Money;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -171,12 +168,7 @@ class OutcomeWriter {
     }
 
     private static String digest(Object... parts) {
-        try {
-            byte[] hash = MessageDigest.getInstance("SHA-256").digest(Arrays.deepToString(parts).getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(hash, 0, 16);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+        return Sha256.shortHex(Arrays.deepToString(parts));
     }
 
     private static Long minor(Money money) {

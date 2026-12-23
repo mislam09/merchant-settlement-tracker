@@ -18,6 +18,8 @@ import tools.jackson.databind.ObjectMapper;
 @Component
 public class FileFormatStore {
 
+    private static final int LONGEST_NAME = 80;
+
     private final JdbcClient jdbc;
     private final ObjectMapper json;
 
@@ -39,6 +41,9 @@ public class FileFormatStore {
     public void add(FileFormat format) {
         if (format.name().isBlank()) {
             throw new IllegalArgumentException("Give the format a name.");
+        }
+        if (format.name().length() > LONGEST_NAME) {
+            throw new IllegalArgumentException("The name is longer than " + LONGEST_NAME + " characters.");
         }
         if (format.defaultCurrency() != null) {
             Money.exponent(format.defaultCurrency());

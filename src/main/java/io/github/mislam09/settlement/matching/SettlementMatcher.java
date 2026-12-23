@@ -22,7 +22,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -82,10 +81,10 @@ final class SettlementMatcher {
         readBankLines();
         applyManualLinks();
         matchByReference();
-        matchByAmount(MatchRule.PARTIAL_REFERENCE, this::inWindow);
-        matchByAmount(MatchRule.AMOUNT_IN_WINDOW, this::inWindow);
+        matchByAmount(MatchRule.PARTIAL_REFERENCE, this::window);
+        matchByAmount(MatchRule.AMOUNT_IN_WINDOW, this::window);
         matchCombinations();
-        matchByAmount(MatchRule.PARTIAL_REFERENCE, (batch, deposit) -> true);
+        matchByAmount(MatchRule.PARTIAL_REFERENCE, batch -> DateRange.ALWAYS);
         matchByPartialReferenceOnly();
         openBatches.forEach(this::judgeUnmatched);
         openDeposits.values().forEach(this::judgeUnmatched);
@@ -209,11 +208,11 @@ final class SettlementMatcher {
         otherCurrency.forEach(this::reportOtherCurrency);
     }
 
-    private void matchByAmount(MatchRule rule, BiPredicate<Batch, Deposit> rightTime) {
+    private void matchByAmount(MatchRule rule, Function<Batch, DateRange> reach) {
         boolean byReference = rule == MatchRule.PARTIAL_REFERENCE;
         List<Batch> batches = openBatches.stream().filter(batch -> batch.expectedDeposit().minor() != 0).toList();
         for (var component : Pairing.components(batches, List.copyOf(openDeposits.values()), Batch::expectedDeposit,
-                Deposit::amount, (batch, deposit) -> rightTime.test(batch, deposit) && !separated(batch, deposit)
+                Deposit::amount, reach, deposit -> deposit.line().date(), (batch, deposit) -> !separated(batch, deposit)
                         && (byReference ? deposit.namesInPart(batch) : deposit.hits().isEmpty()))) {
             Batch batch = component.left().getFirst();
             Deposit deposit = component.right().getFirst();
@@ -509,9 +508,12 @@ final class SettlementMatcher {
         }
     }
 
+    private DateRange window(Batch batch) {
+        return new DateRange(batch.date(), lastExpectedDay(batch));
+    }
+
     private boolean inWindow(Batch batch, Deposit deposit) {
-        LocalDate booked = deposit.line().date();
-        return !booked.isBefore(batch.date()) && !booked.isAfter(lastExpectedDay(batch));
+        return window(batch).contains(deposit.line().date());
     }
 
     private LocalDate lastExpectedDay(Batch batch) {
