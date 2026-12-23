@@ -181,6 +181,14 @@ class ImportTest extends IntegrationTest {
     }
 
     @Test
+    void rejectsAmountsSoLargeThatSumsWouldOverflow() {
+        ImportView view = importFile("sales.csv", SALES + "1001,2026-12-01 10:00,92233720368547758.07,USD,card\n"
+                + "1002,2026-12-01 10:00,99999999999999999999.00,USD,card\n1003,2026-12-01 10:00,1000000000000.00,USD,card\n");
+        assertThat(view).extracting(ImportView::added, ImportView::rejected).containsExactly(1, 2);
+        assertThat(importQueries.notes(view.id())).extracting(NoteView::message).allMatch(message -> message.contains("too large"));
+    }
+
+    @Test
     void aFileWithoutTheNeededColumnsFailsAsAWholeAndMayBeSentAgain() {
         FileFormat format = new FileFormat(null, ImportKind.SALES, "Till", ',', DecimalStyle.POINT, null, null, null, Map.of(Field.AMOUNT, "Grand total"));
         formats.add(format);

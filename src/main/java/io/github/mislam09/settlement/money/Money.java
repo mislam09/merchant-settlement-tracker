@@ -19,8 +19,9 @@ public record Money(long minor, String currency) {
         try {
             return new Money(shifted.longValueExact(), currency);
         } catch (ArithmeticException e) {
-            throw new IllegalArgumentException(amount.toPlainString() + " cannot be expressed in " + currency
-                    + ", which has " + exponent(currency) + " decimal places");
+            boolean tooPrecise = shifted.stripTrailingZeros().scale() > 0;
+            throw new IllegalArgumentException(amount.toPlainString() + (tooPrecise ? " cannot be expressed in " + currency
+                    + ", which has " + exponent(currency) + " decimal places" : " is too large"));
         }
     }
 

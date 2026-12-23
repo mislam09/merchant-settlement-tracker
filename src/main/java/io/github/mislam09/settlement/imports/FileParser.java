@@ -34,6 +34,8 @@ final class FileParser {
 
     private static final int RAW_LIMIT = 500;
     private static final int TEXT_LIMIT = 500;
+    /** Far above any payment, and low enough that the sums over all records stay within a long. */
+    private static final long AMOUNT_LIMIT = 100_000_000_000_000L;
     private static final DateTimeFormatter ISO_WITH_SPACE = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm[:ss]")
             .withResolverStyle(ResolverStyle.STRICT);
     private static final Map<String, String> ENTRY_TYPES = Map.ofEntries(
@@ -256,7 +258,11 @@ final class FileParser {
             throw new IllegalArgumentException("The row has no currency, and the file format sets no default");
         }
         try {
-            return AmountParser.parse(required(field, cells), currency.toUpperCase(Locale.ROOT), format.decimalStyle());
+            Money amount = AmountParser.parse(required(field, cells), currency.toUpperCase(Locale.ROOT), format.decimalStyle());
+            if (amount.minor() > AMOUNT_LIMIT || amount.minor() < -AMOUNT_LIMIT) {
+                throw new IllegalArgumentException(amount + " is too large to be a payment");
+            }
+            return amount;
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException(field.label() + ": " + e.getMessage(), e);
         }
