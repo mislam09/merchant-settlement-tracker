@@ -9,6 +9,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /** Collects what the two matchers find. */
@@ -32,6 +33,15 @@ final class Results {
 
     Outcome toOutcome() {
         return new Outcome(List.copyOf(groups), List.copyOf(discrepancies), Set.copyOf(outOfScope));
+    }
+
+    /** An error here stops the whole run, so it says which records it is about. */
+    static void whileJudging(Supplier<String> records, Runnable step) {
+        try {
+            step.run();
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("Could not reconcile " + records.get() + ": " + e.getMessage(), e);
+        }
     }
 
     static Discrepancy discrepancy(DiscrepancyType type, Leg leg, String key, String reason, Money expected,

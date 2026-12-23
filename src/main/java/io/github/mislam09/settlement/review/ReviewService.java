@@ -10,6 +10,7 @@ import io.github.mislam09.settlement.matching.Separation;
 import io.github.mislam09.settlement.review.RecordView.Side;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
@@ -75,18 +76,61 @@ public class ReviewService {
         log(id, user, "REOPENED", note);
     }
 
-    /** Replaces the recorded version of a record with the one that arrived later under the same id. */
+    /**
+     * Replaces the recorded version of a record with the one that arrived later under the same id. A link made by
+     * hand ends if the new version could not have been linked, because it has another currency or is no charge any more.
+     *
+     * @return whether such a link has ended
+     */
     @Transactional
-    public void useNewVersion(long id, String note, String user) {
+    public boolean useNewVersion(long id, String note, String user) {
         requireNote(note);
         Current current = lock(id);
         if (current.type() != DiscrepancyType.CONFLICTING_RECORD || current.status().equals("RESOLVED")) {
             throw new ReviewException("There is no newer version to use.");
         }
-        conflicts.useIncoming(conflictId(current.key()));
+        RecordRef replaced = conflicts.useIncoming(conflictId(current.key()));
         setStatus(id, "RESOLVED");
         log(id, user, "REPLACED", note);
+        boolean unlinked = endLinksThatNoLongerHold(replaced, user);
+        if (unlinked) {
+            log(id, user, "UNLINKED", "The new version does not fit the other records that it was linked to by hand.");
+        }
         jobs.requestReconciliation();
+        return unlinked;
+    }
+
+    private boolean endLinksThatNoLongerHold(RecordRef changed, String user) {
+        List<Match> links = jdbc.sql("select leg, link_id from manual_link_records where active and record_kind = ? and record_id = ?")
+                .params(changed.kind().name(), changed.id())
+                .query((rs, i) -> new Match(Leg.valueOf(rs.getString(1)), rs.getLong(2))).list();
+        List<Match> broken = links.stream().filter(link -> obstacle(link.leg(), records.find(recordsOf(link.linkId()))).isPresent()).toList();
+        broken.forEach(link -> removeLink(link.linkId(), user));
+        return !broken.isEmpty();
+    }
+
+    private List<RecordRef> recordsOf(long linkId) {
+        return jdbc.sql("select record_kind, record_id from manual_link_records where link_id = ?").param(linkId)
+                .query((rs, i) -> new RecordRef(RecordKind.valueOf(rs.getString(1)), rs.getLong(2))).list();
+    }
+
+    private void removeLink(long linkId, String user) {
+        jdbc.sql("update manual_links set removed_by = ?, removed_at = now() where id = ?").params(user, linkId).update();
+        jdbc.sql("update manual_link_records set active = false where link_id = ?").param(linkId).update();
+    }
+
+    /** Why these records cannot settle each other, if that is so. */
+    private static Optional<String> obstacle(Leg leg, List<RecordView> views) {
+        if (views.stream().anyMatch(view -> !view.canLinkOn(leg))) {
+            return Optional.of("The chosen records belong to different parts of the reconciliation.");
+        }
+        if (views.stream().map(view -> view.sideOn(leg)).distinct().count() < 2) {
+            return Optional.of(leg == Leg.SALES ? "Choose at least one sale and one charge." : "Choose at least one payout and one bank line.");
+        }
+        if (views.stream().map(view -> view.amount().currency()).distinct().count() > 1) {
+            return Optional.of("The chosen records are in different currencies, so they cannot settle each other.");
+        }
+        return Optional.empty();
     }
 
     /** Says that these records belong together. Any difference in their amounts stays visible as a discrepancy. */
@@ -98,16 +142,9 @@ public class ReviewService {
         if (views.size() != refs.size()) {
             throw new ReviewException("One of the chosen records no longer exists.");
         }
-        if (views.stream().anyMatch(view -> !view.canLinkOn(leg))) {
-            throw new ReviewException("The chosen records belong to different parts of the reconciliation.");
-        }
-        if (views.stream().map(view -> view.sideOn(leg)).distinct().count() < 2) {
-            throw new ReviewException(leg == Leg.SALES ? "Choose at least one sale and one charge."
-                    : "Choose at least one payout and one bank line.");
-        }
-        if (views.stream().map(view -> view.amount().currency()).distinct().count() > 1) {
-            throw new ReviewException("The chosen records are in different currencies, so they cannot settle each other.");
-        }
+        obstacle(leg, views).ifPresent(reason -> {
+            throw new ReviewException(reason);
+        });
         long linkId = jdbc.sql("insert into manual_links (leg, note, created_by) values (?, ?, ?) returning id")
                 .params(leg.name(), note.strip(), user).query(Long.class).single();
         try {
@@ -130,8 +167,7 @@ public class ReviewService {
                 .query((rs, i) -> new Match(Leg.valueOf(rs.getString(1)), rs.getObject(2, Long.class))).optional()
                 .orElseThrow(() -> new ReviewException("This match no longer exists."));
         if (match.linkId() != null) {
-            jdbc.sql("update manual_links set removed_by = ?, removed_at = now() where id = ?").params(user, match.linkId()).update();
-            jdbc.sql("update manual_link_records set active = false where link_id = ?").param(match.linkId()).update();
+            removeLink(match.linkId(), user);
         } else {
             separate(groupId, match.leg(), note, user);
         }

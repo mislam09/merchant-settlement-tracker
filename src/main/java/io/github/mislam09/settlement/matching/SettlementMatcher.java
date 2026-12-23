@@ -5,6 +5,7 @@ import static io.github.mislam09.settlement.matching.Results.keyOf;
 import static io.github.mislam09.settlement.matching.Results.latest;
 import static io.github.mislam09.settlement.matching.Results.plural;
 import static io.github.mislam09.settlement.matching.Results.sum;
+import static io.github.mislam09.settlement.matching.Results.whileJudging;
 
 import io.github.mislam09.settlement.matching.Discrepancy.Effect;
 import io.github.mislam09.settlement.matching.MatchGroup.Member;
@@ -309,6 +310,12 @@ final class SettlementMatcher {
     }
 
     private void settle(MatchRule rule, String reason, Long link, List<Batch> batches, List<Deposit> deposits) {
+        whileJudging(() -> Stream.concat(batches.stream().map(Batch::describe), deposits.stream().map(deposit -> "bank line of "
+                + deposit.line().date() + " over " + deposit.amount())).collect(Collectors.joining(", ")),
+                () -> judge(rule, reason, link, batches, deposits));
+    }
+
+    private void judge(MatchRule rule, String reason, Long link, List<Batch> batches, List<Deposit> deposits) {
         batches.forEach(openBatches::remove);
         deposits.forEach(deposit -> openDeposits.remove(deposit.line().id()));
         String currency = !batches.isEmpty() ? batches.getFirst().currency() : deposits.getFirst().amount().currency();

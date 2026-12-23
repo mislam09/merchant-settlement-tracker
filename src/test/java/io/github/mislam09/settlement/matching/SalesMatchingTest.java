@@ -6,6 +6,7 @@ import static io.github.mislam09.settlement.matching.Outcomes.only;
 import static io.github.mislam09.settlement.matching.Outcomes.types;
 import static io.github.mislam09.settlement.matching.Outcomes.usd;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.mislam09.settlement.matching.Discrepancy.Effect;
 import io.github.mislam09.settlement.matching.MatchGroup.State;
@@ -217,6 +218,14 @@ class SalesMatchingTest {
         Outcome outcome = sales();
         only(outcome, DiscrepancyType.PARTIAL_PAYMENT);
         assertThat(groupOf(outcome, sale.ref(), Leg.SALES).rule()).isEqualTo(MatchRule.MANUAL);
+    }
+
+    @Test
+    void anErrorNamesTheRecordsItIsAbout() {
+        Sale sale = ledger.in("EUR").sale("1001", "2026-12-01T10:00", "45.00");
+        Entry charge = ledger.in("USD").charge("ch_1", "typo", "2026-12-01T10:00", "45.00", "0", null);
+        ledger.link(Leg.SALES, sale.ref(), charge.ref());
+        assertThatThrownBy(this::sales).hasMessageContaining("sale 1001, entry ch_1").hasMessageContaining("EUR");
     }
 
     @Test

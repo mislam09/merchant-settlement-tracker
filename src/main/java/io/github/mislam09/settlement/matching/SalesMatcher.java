@@ -5,6 +5,7 @@ import static io.github.mislam09.settlement.matching.Results.keyOf;
 import static io.github.mislam09.settlement.matching.Results.latest;
 import static io.github.mislam09.settlement.matching.Results.plural;
 import static io.github.mislam09.settlement.matching.Results.sum;
+import static io.github.mislam09.settlement.matching.Results.whileJudging;
 
 import io.github.mislam09.settlement.matching.Discrepancy.Effect;
 import io.github.mislam09.settlement.matching.MatchGroup.Member;
@@ -40,6 +41,11 @@ final class SalesMatcher {
 
         String currency() {
             return sales.isEmpty() ? charges.getFirst().currency() : sales.getFirst().amount().currency();
+        }
+
+        String describe() {
+            return Stream.concat(sales.stream().map(sale -> "sale " + sale.orderId()),
+                    Stream.concat(charges.stream(), returns.stream()).map(entry -> "entry " + entry.entryId())).collect(Collectors.joining(", "));
         }
 
         String key() {
@@ -82,7 +88,7 @@ final class SalesMatcher {
                 orders.add(new Order(MatchRule.UNMATCHED, unmatchedReason(charge), null, List.of(), List.of(charge))));
 
         attachReturns();
-        orders.forEach(this::judge);
+        orders.forEach(order -> whileJudging(order::describe, () -> judge(order)));
         otherCurrency.forEach(this::reportOtherCurrency);
         ambiguous.forEach(this::reportAmbiguity);
         openSales.values().forEach(this::judgeUnmatchedSale);

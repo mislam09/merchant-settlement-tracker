@@ -2,7 +2,6 @@ package io.github.mislam09.settlement.imports;
 
 import io.github.mislam09.settlement.imports.RecordTable.Column;
 import io.github.mislam09.settlement.matching.RecordConflict;
-import io.github.mislam09.settlement.matching.RecordKind;
 import io.github.mislam09.settlement.matching.RecordRef;
 import io.github.mislam09.settlement.money.Money;
 import java.sql.ResultSet;
@@ -44,23 +43,26 @@ public class ConflictStore {
     /**
      * Overwrites the recorded values with the incoming ones. Values that the new version leaves blank stay. Earlier
      * conflicts over the same record compared versions that no longer matter, so they end too.
+     *
+     * @return the record that changed
      */
-    public void useIncoming(long conflictId) {
+    public RecordRef useIncoming(long conflictId) {
         String kind = jdbc.queryForObject("select kind from record_conflicts where id = ?", String.class, conflictId);
         jdbc.update("update record_conflicts c set decision = 'REPLACED' from record_conflicts used where used.id = ? "
                 + "and c.kind = used.kind and c.external_id = used.external_id and c.id <= used.id", conflictId);
         RecordTable table = RecordTable.of(ImportKind.valueOf(kind));
         String assignments = table.columns().stream().map(c -> c.name() + " = coalesce(n." + c.name() + ", r." + c.name() + ")")
                 .collect(Collectors.joining(", "));
-        jdbc.update("update " + table.tableName() + " r set " + assignments + " from record_conflicts c, "
+        long record = jdbc.queryForObject("update " + table.tableName() + " r set " + assignments + " from record_conflicts c, "
                 + "jsonb_populate_record(null::" + table.tableName() + ", c.incoming) n "
-                + "where c.id = ? and r.external_id = c.external_id", conflictId);
+                + "where c.id = ? and r.external_id = c.external_id returning r.id", Long.class, conflictId);
         if (table == RecordTable.ENTRIES) {
             jdbc.update("""
                     insert into payouts (external_id, currency, import_id, line_no)
                     select e.payout_ref, e.currency, c.import_id, c.line_no from record_conflicts c join processor_entries e using (external_id)
                     where c.id = ? and e.payout_ref is not null on conflict (external_id) do nothing""", conflictId);
         }
+        return new RecordRef(table.recordKind(), record);
     }
 
     private RecordConflict describe(RecordTable table, ResultSet rs) throws SQLException {
@@ -73,13 +75,7 @@ public class ConflictStore {
         Column amount = changed.stream().filter(Column::isMoney).findFirst().orElse(null);
         String dateColumn = table.columns().stream().filter(c -> c.type().equals("date")).findFirst().orElseThrow().name();
         JsonNode date = recorded.get(dateColumn).isNull() ? incoming.get(dateColumn) : recorded.get(dateColumn);
-        RecordKind kind = switch (table) {
-            case SALES -> RecordKind.SALE;
-            case ENTRIES -> RecordKind.ENTRY;
-            case PAYOUTS -> RecordKind.PAYOUT;
-            case BANK_LINES -> RecordKind.BANK_LINE;
-        };
-        return new RecordConflict(rs.getLong("id"), new RecordRef(kind, rs.getLong("record_id")), rs.getString("external_id"),
+        return new RecordConflict(rs.getLong("id"), new RecordRef(table.recordKind(), rs.getLong("record_id")), rs.getString("external_id"),
                 rs.getString("filename"), rs.getInt("line_no"), changes,
                 amount == null ? null : money(amount, recorded), amount == null ? null : money(amount, incoming),
                 LocalDate.parse(date.asString()));

@@ -164,6 +164,54 @@ class ReviewDecisionsTest extends IntegrationTest {
     }
 
     @Test
+    void aLinkEndsWhenACorrectionPutsItsRecordsInDifferentCurrencies() {
+        String sales = "order_id,sold_at,amount,currency\n";
+        importFile("sales.csv", sales + "1001,2026-12-01 10:00,42.00,USD\n1002,2026-12-20 10:00,1.00,USD\n");
+        importFile("processor.csv", "entry_id,type,created_at,order_id,gross,currency\nch_1,charge,2026-12-01 10:00,typo,42.00,USD\n"
+                + "ch_2,charge,2026-12-20 10:00,1002,1.00,USD\n");
+        long sale = jdbc.queryForObject("select id from sales where external_id = '1001'", Long.class);
+        long charge = jdbc.queryForObject("select id from processor_entries where external_id = 'ch_1'", Long.class);
+        review.link(openDiscrepancy("SALE_NOT_CHARGED"), Leg.SALES,
+                List.of(new RecordRef(RecordKind.SALE, sale), new RecordRef(RecordKind.ENTRY, charge)), "Typing error", "pat");
+        runJobs();
+        assertThat(openTypes()).doesNotContain("SALE_NOT_CHARGED", "CHARGE_WITHOUT_SALE");
+
+        importFile("resent.csv", sales + "1001,2026-12-01 10:00,42.00,EUR\n");
+        long conflict = openDiscrepancy("CONFLICTING_RECORD");
+        assertThat(review.useNewVersion(conflict, "It was in euros", "pat")).as("the link has ended").isTrue();
+        runJobs();
+        assertThat(count("manual_link_records where active")).isZero();
+        assertThat(openTypes()).contains("SALE_NOT_CHARGED", "CHARGE_WITHOUT_SALE").doesNotContain("CONFLICTING_RECORD");
+        assertThat(queries.detail(conflict).orElseThrow().events()).extracting(ReviewQueries.Event::action).contains("UNLINKED");
+    }
+
+    @Test
+    void aLinkEndsWhenACorrectionTurnsItsChargeIntoARefund() {
+        String processor = "entry_id,type,created_at,order_id,gross,currency\n";
+        importFile("sales.csv", "order_id,sold_at,amount,currency\n1001,2026-12-01 10:00,42.00,USD\n");
+        importFile("processor.csv", processor + "ch_1,charge,2026-12-01 10:00,typo,42.00,USD\nch_2,charge,2026-12-20 10:00,1002,1.00,USD\n");
+        review.link(openDiscrepancy("SALE_NOT_CHARGED"), Leg.SALES, List.of(new RecordRef(RecordKind.SALE, ids("sales").getFirst()),
+                new RecordRef(RecordKind.ENTRY, ids("processor_entries").getFirst())), "Typing error", "pat");
+        runJobs();
+        importFile("resent.csv", processor + "ch_1,refund,2026-12-01 10:00,typo,-42.00,USD\n");
+        review.useNewVersion(openDiscrepancy("CONFLICTING_RECORD"), "The processor corrected it", "pat");
+        runJobs();
+        assertThat(openTypes()).contains("SALE_NOT_CHARGED", "RETURN_WITHOUT_CHARGE");
+    }
+
+    @Test
+    void aCorrectionThatStillFitsKeepsTheLink() {
+        importFile("payouts.csv", PAYOUTS + "po_7Hq2LmXc91,2026-12-01,150.00,USD\npo_StillOnItsWay1,2026-12-18,80.00,USD\n");
+        importFile("bank.csv", BANK + "2026-12-03,EXAMPLEPAY,135.00,USD,b1\n");
+        link(openDiscrepancy("UNEXPECTED_DEPOSIT"), ids("payouts").getFirst(), ids("bank_lines").getFirst());
+        importFile("resent.csv", PAYOUTS + "po_7Hq2LmXc91,2026-12-01,135.00,USD\n");
+        assertThat(review.useNewVersion(openDiscrepancy("CONFLICTING_RECORD"), "Corrected", "pat")).isFalse();
+        runJobs();
+        assertThat(openTypes()).isEmpty();
+        assertThat(count("match_groups where rule = 'MANUAL' and state = 'MATCHED'")).isEqualTo(1);
+    }
+
+    @Test
     void aDecisionMadeDuringARunIsNotLost() throws Exception {
         shortDeposit();
         long id = openDiscrepancy("SHORT_DEPOSIT");

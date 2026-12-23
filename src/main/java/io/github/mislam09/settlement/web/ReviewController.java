@@ -16,6 +16,7 @@ import java.time.YearMonth;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Supplier;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
@@ -119,7 +120,9 @@ class ReviewController {
 
     @PostMapping("/review/{id}/use-new-version")
     String useNewVersion(@PathVariable long id, @RequestParam(required = false) String note, Principal user, RedirectAttributes redirect) {
-        return decide(id, redirect, "The new version is now the recorded one.", () -> service.useNewVersion(id, note, user.getName()));
+        attempt(redirect, () -> "The new version is now the recorded one." + (service.useNewVersion(id, note, user.getName())
+                ? " It no longer fits the records it was linked to by hand, so that link has been removed." : ""));
+        return "redirect:/review/" + id;
     }
 
     @PostMapping("/review/{id}/link")
@@ -140,14 +143,17 @@ class ReviewController {
     }
 
     private static String decide(long id, RedirectAttributes redirect, String success, Runnable decision) {
-        attempt(redirect, success, decision);
+        attempt(redirect, () -> {
+            decision.run();
+            return success;
+        });
         return "redirect:/review/" + id;
     }
 
-    private static void attempt(RedirectAttributes redirect, String success, Runnable decision) {
+    /** @param decision returns what to tell the person once it has been carried out */
+    private static void attempt(RedirectAttributes redirect, Supplier<String> decision) {
         try {
-            decision.run();
-            redirect.addFlashAttribute("notice", success);
+            redirect.addFlashAttribute("notice", decision.get());
         } catch (ReviewException e) {
             redirect.addFlashAttribute("problem", e.getMessage());
         }
@@ -176,8 +182,10 @@ class ReviewController {
     @PostMapping("/matches/{id}/break")
     String breakMatch(@PathVariable long id, @RequestParam(required = false) String note, @RequestParam Leg leg, Principal user,
                       RedirectAttributes redirect) {
-        attempt(redirect, "The match has been undone. The result appears once reconciliation has run.",
-                () -> service.breakMatch(id, note, user.getName()));
+        attempt(redirect, () -> {
+            service.breakMatch(id, note, user.getName());
+            return "The match has been undone. The result appears once reconciliation has run.";
+        });
         return "redirect:/matches?leg=" + leg;
     }
 }
