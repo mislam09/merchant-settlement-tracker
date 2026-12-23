@@ -64,14 +64,15 @@ file had never been sent. Records that other files also contain stay, with the d
 5. the only combination of two to four payouts or bank lines that adds up exactly
 6. a shortened payout id that fits one payout only, although the amount differs
 
-If two candidates are equally good, nothing is guessed. The case goes to review as ambiguous. A payment counts as missing
-only if the other side's files cover the days on which it should have arrived. Until then it is waiting. A file covers the
-dates from its first row to its last, and **Imports** lists the dates for which a file seems to be missing.
+If two candidates are equally good, nothing is guessed. The case goes to review as ambiguous. The same happens if a bare
+number or a shortened id points to one payout and the exact amount to another. A payment counts as missing only if the
+other side's files cover the days on which it should have arrived. Until then it is waiting. A file covers the dates
+from its first row to its last, and **Imports** lists the dates for which a file seems to be missing.
 
 **Review.** Each item shows both sides next to each other. You can link records by hand, accept a difference with a note,
 or reopen it. If both sides of an ambiguity add up to the same amount, you can settle them as a group. Decisions survive
-later imports. An accepted item opens again only if the records behind it change. A match
-can be undone, and it is then not made again.
+later imports. An accepted item opens again only if the records behind it change. A match can be undone, and it is then
+not made again.
 
 ![Two equal sales and one charge without an order number, side by side, with the form for linking them](docs/discrepancy.png)
 
@@ -89,7 +90,7 @@ neutralised.
 Java 21, Spring Boot 4.2, PostgreSQL 17. Pages are rendered on the server.
 
 - `matching` is the core. It is plain Java without a database or framework: a ledger goes in, matches and discrepancies
-  come out. Every record is in exactly one match per side, and each match's balance equals the sum of what explains it.
+  come out. Every record that takes part is in exactly one match per side, and each match's balance equals the sum of what explains it.
 - `money` keeps amounts as whole minor units with a currency and its number of decimals (0 for JPY, 3 for KWD). There is
   no floating point, and adding two currencies is an error.
 - `imports` loads a file into a staging table with `COPY` and compares it with what is known, in one transaction.
@@ -98,8 +99,8 @@ Java 21, Spring Boot 4.2, PostgreSQL 17. Pages are rendered on the server.
   seconds runs out. Failures are retried with growing delays, five times at most. A unique index allows only one
   reconciliation at a time.
 - `reconciliation` always looks at the whole ledger, because deposits cross month ends. It writes only what changed, so
-  running it again changes nothing. If it fails, the pages say which records it stopped at, and the import that brought them
-  can be removed.
+  running it again changes nothing. If it fails on a match, the pages name the records of that match, and the import that
+  brought them can be removed.
 - `review` and `report` read those results. `web` holds the pages.
 
 ### Access
