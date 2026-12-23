@@ -59,9 +59,9 @@ class CoverageTest extends IntegrationTest {
     }
 
     @Test
-    void aFileOfKnownRowsStillCoversItsDatesAndAQuietWeekIsNoGap() {
-        importFile("a.csv", BANK + "2026-12-01,RENT,-900.00,USD\n2026-12-11,FEE,-1.00,USD\n");
-        importFile("b.csv", BANK + "2026-12-18,FEE,-1.00,USD\n2026-12-21,FEE,-1.00,USD\n");
+    void aFileOfKnownRowsStillCoversItsDatesAndAWeekendIsNoGap() {
+        importFile("a.csv", BANK + "2026-12-01,RENT,-900.00,USD\n2026-12-18,FEE,-1.00,USD\n");
+        importFile("b.csv", BANK + "2026-12-21,FEE,-1.00,USD\n");
         assertThat(importQueries.coveredDates()).containsExactly(new CoveredDates("Bank statement, USD",
                 List.of(range("2026-12-01", "2026-12-21")), List.of()));
         importFile("c.csv", BANK + "2027-01-04,FEE,-1.00,USD\n");
@@ -69,6 +69,17 @@ class CoverageTest extends IntegrationTest {
                 .satisfies(bank -> assertThat(bank.gaps()).containsExactly(range("2026-12-22", "2027-01-03")));
         importFile("d.csv", BANK + "2026-12-21,FEE,-1.00,USD\n2027-01-04,FEE,-1.00,USD\n");
         assertThat(importQueries.coveredDates()).singleElement().satisfies(bank -> assertThat(bank.gaps()).isEmpty());
+    }
+
+    @Test
+    void aForgottenWeekIsNotCovered() {
+        importFile("payouts.csv", "payout_id,initiated_on,amount,currency\npo_Nov00020,2026-11-20,99.00,USD\npo_Nov00023,2026-11-23,98.00,USD\n");
+        importFile("first.csv", BANK + "2026-11-16,RENT,-900.00,USD\n2026-11-20,FEE,-1.00,USD\n");
+        importFile("third.csv", BANK + "2026-11-30,FEE,-1.00,USD\n2026-12-04,FEE,-1.00,USD\n");
+        assertThat(missingPayouts()).isEmpty();
+        assertThat(reasonFor("po_Nov00020")).contains("covers 2026-11-16 to 2026-11-20 and 2026-11-30 to 2026-12-04, which leaves 2026-11-25 open");
+        assertThat(importQueries.coveredDates()).filteredOn(source -> source.source().startsWith("Bank")).singleElement()
+                .satisfies(bank -> assertThat(bank.gaps()).containsExactly(range("2026-11-21", "2026-11-29")));
     }
 
     @Test

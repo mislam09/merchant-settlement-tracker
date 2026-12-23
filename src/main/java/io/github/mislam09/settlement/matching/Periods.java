@@ -11,8 +11,6 @@ import java.util.stream.Collectors;
 /** The dates that the files of one source cover together, in order and without overlaps. */
 public final class Periods {
 
-    /** A source may be silent for a few business days. A whole week without a record means that a file is missing. */
-    private static final int QUIET_BUSINESS_DAYS = 5;
     private static final int LISTED = 3;
 
     private final List<DateRange> ranges;
@@ -21,11 +19,15 @@ public final class Periods {
         this.ranges = ranges;
     }
 
+    /**
+     * Two files join only if no business day lies between them. A file does not say why it has no row on a day, so
+     * nobody can tell a quiet week from a file that was forgotten.
+     */
     public static Periods of(Collection<DateRange> files, BusinessCalendar calendar) {
         List<DateRange> joined = new ArrayList<>();
         for (DateRange next : files.stream().sorted(Comparator.comparing(DateRange::first)).toList()) {
             DateRange last = joined.isEmpty() ? null : joined.getLast();
-            if (last == null || next.first().isAfter(calendar.plus(last.last(), QUIET_BUSINESS_DAYS))) {
+            if (last == null || next.first().isAfter(calendar.plus(last.last(), 1))) {
                 joined.add(next);
             } else if (next.last().isAfter(last.last())) {
                 joined.set(joined.size() - 1, new DateRange(last.first(), next.last()));
