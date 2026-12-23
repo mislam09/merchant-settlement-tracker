@@ -1,0 +1,28 @@
+package io.github.mislam09.settlement.imports;
+
+import io.github.mislam09.settlement.money.AmountParser.DecimalStyle;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Map;
+
+/**
+ * How to read one source's files. A format never changes once saved, so an import can always be traced to
+ * the exact rules it was read with.
+ *
+ * @param id              null for the built-in format
+ * @param datePattern     null means ISO 8601
+ * @param zone            for timestamps without an offset; null means the business zone
+ * @param defaultCurrency for files without a currency column, as most bank exports are
+ * @param columns         column names that differ from the known ones
+ */
+public record FileFormat(Long id, ImportKind kind, String name, char delimiter, DecimalStyle decimalStyle,
+                         String datePattern, ZoneId zone, String defaultCurrency, Map<Field, String> columns) {
+
+    static FileFormat standard(ImportKind kind) {
+        return new FileFormat(null, kind, "Standard", ',', DecimalStyle.POINT, null, null, null, Map.of());
+    }
+
+    DateTimeFormatter dateFormatter() {
+        return datePattern == null ? null : DateTimeFormatter.ofPattern(datePattern, java.util.Locale.ENGLISH);
+    }
+}

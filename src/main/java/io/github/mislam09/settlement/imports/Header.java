@@ -1,0 +1,86 @@
+package io.github.mislam09.settlement.imports;
+
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
+
+/** Finds each field's column in a header row. Case, spaces and punctuation in column names do not matter. */
+final class Header {
+
+    private final Map<Field, Integer> positions = new EnumMap<>(Field.class);
+    private final int width;
+
+    private Header(int width) {
+        this.width = width;
+    }
+
+    static Header read(List<String> names, FileFormat format) {
+        Header header = resolve(names, format);
+        List<Field> missing = format.kind().required().stream().filter(f -> !header.has(f)).toList();
+        if (!missing.isEmpty()) {
+            throw new FileProblem("No column for " + missing.stream().map(f -> f.label().toLowerCase(Locale.ROOT) + " ("
+                    + format.columns().getOrDefault(f, f.knownNames().getFirst()) + ")").collect(Collectors.joining(", "))
+                    + ". The file has: " + String.join(", ", names) + ".");
+        }
+        if (format.kind() == ImportKind.BANK && !header.has(Field.AMOUNT)
+                && !(header.has(Field.CREDIT) && header.has(Field.DEBIT))) {
+            throw new FileProblem("A bank statement needs an amount column, or both a credit and a debit column. The file has: "
+                    + String.join(", ", names) + ".");
+        }
+        return header;
+    }
+
+    /** The one kind whose required columns are all present under their first name. */
+    static Optional<ImportKind> detectKind(List<String> names) {
+        List<String> present = names.stream().map(Header::normalise).toList();
+        List<ImportKind> kinds = java.util.Arrays.stream(ImportKind.values())
+                .filter(kind -> kind.required().stream()
+                        .allMatch(field -> present.contains(normalise(field.knownNames().getFirst()))))
+                .toList();
+        return kinds.size() == 1 ? Optional.of(kinds.getFirst()) : Optional.empty();
+    }
+
+    private static Header resolve(List<String> names, FileFormat format) {
+        Map<String, Integer> byName = new HashMap<>();
+        for (int i = 0; i < names.size(); i++) {
+            String name = normalise(names.get(i));
+            if (!name.isEmpty() && byName.putIfAbsent(name, i) != null) {
+                throw new FileProblem("The column name \"" + names.get(i).strip() + "\" appears twice.");
+            }
+        }
+        Header header = new Header(names.size());
+        for (Field field : format.kind().fields()) {
+            List<String> candidates = format.columns().containsKey(field) ? List.of(format.columns().get(field))
+                    : field.knownNames();
+            candidates.stream().map(Header::normalise).filter(byName::containsKey).findFirst()
+                    .ifPresent(name -> header.positions.put(field, byName.get(name)));
+        }
+        return header;
+    }
+
+    int width() {
+        return width;
+    }
+
+    boolean has(Field field) {
+        return positions.containsKey(field);
+    }
+
+    /** The trimmed value, or null if the column is absent or the cell is empty. */
+    String value(Field field, List<String> cells) {
+        Integer position = positions.get(field);
+        if (position == null || position >= cells.size()) {
+            return null;
+        }
+        String value = cells.get(position).strip();
+        return value.isEmpty() ? null : value;
+    }
+
+    private static String normalise(String name) {
+        return name.replaceAll("[^\\p{L}\\p{N}]", "").toLowerCase(Locale.ROOT);
+    }
+}
