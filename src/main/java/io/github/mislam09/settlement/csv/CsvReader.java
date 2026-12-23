@@ -32,6 +32,8 @@ public final class CsvReader implements Iterator<CsvReader.Row> {
     private final char delimiter;
     private int position;
     private int line = 1;
+    /** The number of fields in the first row, which is the header. */
+    private int width;
     private Row next;
 
     public CsvReader(String text, char delimiter) {
@@ -88,6 +90,7 @@ public final class CsvReader implements Iterator<CsvReader.Row> {
         StringBuilder field = new StringBuilder();
         boolean quoted = false;
         boolean closed = false;
+        boolean severalLines = false;
         String problem = null;
         while (position < text.length()) {
             char c = text.charAt(position++);
@@ -101,8 +104,9 @@ public final class CsvReader implements Iterator<CsvReader.Row> {
                         closed = true;
                     }
                 } else {
-                    if (c == '\n') {
+                    if (endsLine(c)) {
                         line++;
+                        severalLines = true;
                     }
                     field.append(c);
                 }
@@ -111,12 +115,11 @@ public final class CsvReader implements Iterator<CsvReader.Row> {
                 field.setLength(0);
                 closed = false;
             } else if (c == '\n' || c == '\r') {
-                if (c == '\r' && position < text.length() && text.charAt(position) == '\n') {
+                if (!endsLine(c)) {
                     position++;
                 }
                 line++;
-                fields.add(field.toString());
-                return new Row(startLine, fields, raw(start), problem);
+                break;
             } else if (c == '"' && field.isEmpty() && !closed) {
                 quoted = true;
             } else if (closed && c != ' ') {
@@ -126,18 +129,49 @@ public final class CsvReader implements Iterator<CsvReader.Row> {
             }
         }
         if (quoted) {
-            return recoverFromOpenQuote(startLine, start);
+            return giveUpFirstLine(startLine, start, "A quoted field is never closed");
         }
         fields.add(field.toString());
+        if (width == 0) {
+            width = fields.size();
+        } else if (severalLines && (problem != null || fields.size() != width || width > 1 && eachLineIsARow(start))) {
+            return giveUpFirstLine(startLine, start, "A quote opens on this line, and the lines after it do not continue the row");
+        }
         return new Row(startLine, fields, raw(start), problem);
     }
 
-    /** An unclosed quote would swallow the rest of the file, so only the line it is on is given up. */
-    private Row recoverFromOpenQuote(int startLine, int start) {
-        int end = text.indexOf('\n', start);
-        position = end < 0 ? text.length() : end + 1;
+    /**
+     * An open quote reaches for the next quote in the file, however far away, and everything between would be lost as
+     * one long field. So only the line it is on is given up, and reading goes on after that.
+     */
+    private Row giveUpFirstLine(int startLine, int start, String problem) {
+        position = endOfLine(start);
         line = startLine + 1;
-        return new Row(startLine, List.of(), raw(start), "A quoted field is never closed");
+        return new Row(startLine, List.of(), raw(start), problem);
+    }
+
+    /** Whether the row just read is more likely several rows, because each of its lines has all the fields. */
+    private boolean eachLineIsARow(int start) {
+        for (int from = start; from < position; from = endOfLine(from)) {
+            if (text.substring(from, endOfLine(from)).chars().filter(c -> c == delimiter).count() != width - 1) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The position after the line break that ends the line at {@code from}, or the end of the text. */
+    private int endOfLine(int from) {
+        int end = from;
+        while (end < text.length() && text.charAt(end) != '\n' && text.charAt(end) != '\r') {
+            end++;
+        }
+        return Math.min(end + (text.startsWith("\r\n", end) ? 2 : 1), text.length());
+    }
+
+    /** True for a line feed and for a carriage return without one. Called with the position after {@code c}. */
+    private boolean endsLine(char c) {
+        return c == '\n' || c == '\r' && !(position < text.length() && text.charAt(position) == '\n');
     }
 
     private String raw(int start) {

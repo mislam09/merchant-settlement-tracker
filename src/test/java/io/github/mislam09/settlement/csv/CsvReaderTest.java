@@ -43,6 +43,37 @@ class CsvReaderTest {
         assertThat(rows.get(2).fields()).containsExactly("e", "f");
     }
 
+    /** The next quote in the file belongs to another row, and everything up to it would count as one field. */
+    @Test
+    void anOpenQuoteDoesNotSwallowRowsUpToTheNextQuotedField() {
+        List<Row> rows = read("id,text\n1,\"open\n2,b\n3,c\n4,\"quoted\"\n5,e\n");
+        assertThat(rows).extracting(Row::line).containsExactly(1, 2, 3, 4, 5, 6);
+        assertThat(rows).extracting(row -> row.problem() == null).containsExactly(true, false, true, true, true, true);
+        assertThat(rows.get(4).fields()).containsExactly("4", "quoted");
+    }
+
+    @Test
+    void anOpenQuoteThatHappensToCloseAtTheRightWidthStillSwallowsNothing() {
+        List<Row> rows = read("id,text,note\n1,\"open,x\n2,b,y\n3,12\",z\n4,d,w\n");
+        assertThat(rows).extracting(Row::line).containsExactly(1, 2, 3, 4, 5);
+        assertThat(rows.get(1).problem()).isNotNull();
+        assertThat(rows.get(2).fields()).containsExactly("2", "b", "y");
+        assertThat(rows.get(3).fields()).containsExactly("3", "12\"", "z");
+    }
+
+    @Test
+    void losesOneLineOnlyWhateverTheLineEndings() {
+        assertThat(read("a,b\rc,\"open\re,f\r")).extracting(Row::line).containsExactly(1, 2, 3);
+        assertThat(read("a,b\r\nc,\"open\r\ne,f\r\n")).extracting(Row::line).containsExactly(1, 2, 3);
+    }
+
+    @Test
+    void keepsAnAddressOverSeveralLines() {
+        List<Row> rows = read("id,address,city\n1,\"12 Main St\nSuite 4, rear\nTX\",Denton\n2,b,c\n");
+        assertThat(rows).extracting(Row::line).containsExactly(1, 2, 5);
+        assertThat(rows.get(1).fields()).containsExactly("1", "12 Main St\nSuite 4, rear\nTX", "Denton");
+    }
+
     @Test
     void reportsTextAfterAClosingQuote() {
         List<Row> rows = read("a,\"b\"c\nd,e\n");

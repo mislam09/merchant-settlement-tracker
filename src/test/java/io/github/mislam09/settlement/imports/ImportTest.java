@@ -192,6 +192,15 @@ class ImportTest extends IntegrationTest {
     }
 
     @Test
+    void anOpenQuoteCostsOneRowEvenIfLaterRowsAreQuoted() {
+        String rows = IntStream.rangeClosed(1001, 1012).mapToObj(order -> order + ",2026-12-01 10:00,45.00,USD,"
+                + (order == 1003 ? "\"card" : order == 1009 ? "\"gift, card\"" : "card") + "\n").collect(Collectors.joining());
+        ImportView view = importFile("sales.csv", SALES + rows);
+        assertThat(view).extracting(ImportView::added, ImportView::rejected).containsExactly(11, 1);
+        assertThat(importQueries.notes(view.id())).extracting(NoteView::line).containsExactly(4);
+    }
+
+    @Test
     void rejectsAmountsSoLargeThatSumsWouldOverflow() {
         ImportView view = importFile("sales.csv", SALES + "1001,2026-12-01 10:00,92233720368547758.07,USD,card\n"
                 + "1002,2026-12-01 10:00,99999999999999999999.00,USD,card\n1003,2026-12-01 10:00,1000000000000.00,USD,card\n");
