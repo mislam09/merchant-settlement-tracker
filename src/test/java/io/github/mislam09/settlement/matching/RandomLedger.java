@@ -30,7 +30,7 @@ final class RandomLedger {
         List<Payout> payouts = new ArrayList<>();
         for (int i = 0; i < random.nextInt(9); i++) {
             boolean reported = random.nextInt(4) > 0;
-            String id = "po_" + (random.nextInt(4) == 0 ? "SAME01" : "KEY" + i) + "%04d".formatted(random.nextInt(3) * 1000 + i);
+            String id = "po_" + List.of("SAME01", "KEY" + i, "KEY" + i, "7").get(random.nextInt(4)) + "%05d".formatted(random.nextInt(3) * 1000 + i);
             ledger.in(currency(random));
             boolean onlyNamed = random.nextInt(10) == 0;
             if (!reported && !onlyNamed) {
@@ -62,6 +62,9 @@ final class RandomLedger {
             String description = random.nextInt(5) == 0 ? "UNRELATED" : "EXAMPLEPAY";
             if (!payouts.isEmpty() && random.nextInt(4) == 0) {
                 description += " " + payouts.get(random.nextInt(payouts.size())).payoutId() + " " + payouts.get(random.nextInt(payouts.size())).payoutId();
+            }
+            if (!payouts.isEmpty() && random.nextInt(4) == 0) {
+                description += " " + payouts.get(random.nextInt(payouts.size())).payoutId().substring(3);
             }
             lines.add(ledger.in(currency(random)).bank(date(random), signedAmount(random), description, reference));
         }

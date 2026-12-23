@@ -41,6 +41,10 @@ final class SettlementMatcher {
             return hits.isEmpty() || batch.payout() != null && hits.shortened().contains(batch.payout().id());
         }
 
+        boolean namesLoosely() {
+            return !hits.loose().isEmpty();
+        }
+
         boolean namesInPart(Batch batch) {
             return batch.payout() != null && hits.shortened().contains(batch.payout().id());
         }
@@ -139,7 +143,7 @@ final class SettlementMatcher {
     }
 
     private void readBankLines() {
-        PayoutReferences references = new PayoutReferences(payouts);
+        PayoutReferences references = new PayoutReferences(payouts, rules.bankDescriptors());
         Set<Long> linkedByHand = ledger.links().stream().flatMap(link -> link.records().stream())
                 .filter(ref -> ref.kind() == RecordKind.BANK_LINE).map(RecordRef::id).collect(Collectors.toSet());
         for (BankLine line : ledger.bankLines()) {
@@ -211,10 +215,22 @@ final class SettlementMatcher {
         Map<RecordRef, List<Deposit>> deposits = openDeposits.values().stream()
                 .filter(deposit -> sets.contains(deposit.line().ref()))
                 .collect(Collectors.groupingBy(deposit -> sets.find(deposit.line().ref())));
-        batches.forEach((root, members) -> settle(MatchRule.REFERENCE,
-                (deposits.get(root).size() == 1 ? "The bank line names " : deposits.get(root).size() + " bank lines name ")
-                        + members.stream().map(Batch::describe).collect(Collectors.joining(" and ")) + ".",
-                null, members, deposits.get(root)));
+        batches.forEach((root, members) -> {
+            List<Deposit> naming = deposits.get(root);
+            String reason = (naming.size() == 1 ? "The bank line names " : naming.size() + " bank lines name ")
+                    + members.stream().map(Batch::describe).collect(Collectors.joining(" and ")) + ".";
+            Set<Batch> rivals = new LinkedHashSet<>();
+            if (!sum(naming.stream().map(Deposit::amount).toList(), members.getFirst().currency())
+                    .equals(sum(members.stream().map(Batch::expectedDeposit).toList(), members.getFirst().currency()))) {
+                naming.stream().filter(Deposit::namesLoosely).flatMap(deposit -> withTheExactAmountOf(deposit).stream())
+                        .filter(batch -> batch.payout() == null || !sets.contains(batch.payout().ref())).forEach(rivals::add);
+            }
+            if (rivals.isEmpty()) {
+                settle(MatchRule.REFERENCE, reason, null, members, naming);
+            } else {
+                reportContradiction(reason, members, naming, rivals);
+            }
+        });
         otherCurrency.forEach(this::reportOtherCurrency);
     }
 
@@ -312,10 +328,26 @@ final class SettlementMatcher {
             }
             Batch batch = batchByRecord.get(new RecordRef(RecordKind.PAYOUT, deposit.hits().shortened().iterator().next()));
             if (openBatches.contains(batch) && plausiblePart(batch, deposit)) {
-                settle(MatchRule.PARTIAL_REFERENCE_ONLY, "The bank line carries the start of the reference of "
-                        + batch.describe() + ", which fits no other payout.", null, List.of(batch), List.of(deposit));
+                String reason = "The bank line carries the start of the reference of " + batch.describe() + ", which fits no other payout.";
+                List<Batch> rivals = withTheExactAmountOf(deposit);
+                if (rivals.isEmpty()) {
+                    settle(MatchRule.PARTIAL_REFERENCE_ONLY, reason, null, List.of(batch), List.of(deposit));
+                } else {
+                    reportContradiction(reason, List.of(batch), List.of(deposit), rivals);
+                }
             }
         }
+    }
+
+    private List<Batch> withTheExactAmountOf(Deposit deposit) {
+        return openBatches.stream().filter(batch -> batch.expectedDeposit().equals(deposit.amount()) && plausiblePart(batch, deposit)).toList();
+    }
+
+    /** A number in the text may mean something else than a payout, and equal amounts may be chance. Neither decides alone. */
+    private void reportContradiction(String reason, List<Batch> named, List<Deposit> deposits, Collection<Batch> rivals) {
+        reportAmbiguity(Stream.concat(named.stream(), rivals.stream()).toList(), deposits, reason + " The amounts differ, though, and "
+                + rivals.stream().map(batch -> batch.describe() + " over " + batch.expectedDeposit()).collect(Collectors.joining(" and "))
+                + " would fit exactly.");
     }
 
     private void settle(MatchRule rule, String reason, Long link, List<Batch> batches, List<Deposit> deposits) {

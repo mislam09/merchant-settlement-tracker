@@ -136,7 +136,7 @@ class ReconcilerInvariantsTest {
         Ledger ledger = RandomLedger.of(seed);
         Outcome outcome = Reconciler.reconcile(ledger);
         List<Batch> left = batchesLeftForCombinations(ledger, outcome);
-        PayoutReferences references = new PayoutReferences(describedPayouts(ledger).toList());
+        PayoutReferences references = new PayoutReferences(describedPayouts(ledger).toList(), ledger.rules().bankDescriptors());
         for (MatchGroup group : outcome.groups()) {
             List<Member> lines = group.members().stream().filter(m -> m.ref().kind() == RecordKind.BANK_LINE).toList();
             if (group.rule() != MatchRule.COMBINATION || lines.size() != 1) {

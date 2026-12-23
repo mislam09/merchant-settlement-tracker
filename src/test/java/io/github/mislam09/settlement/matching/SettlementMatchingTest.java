@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.mislam09.settlement.matching.Discrepancy.Effect;
 import io.github.mislam09.settlement.matching.MatchGroup.State;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /** December 2026: the 1st is a Tuesday, the 4th a Friday. */
@@ -325,5 +326,65 @@ class SettlementMatchingTest {
         ledger.payout("po_B00002", "2026-12-01", "300.00", "EXAMPLEPAY 001");
         BankLine line = ledger.bank("2026-12-02", "300.00", "EXAMPLEPAY 001", null);
         assertThat(groupOf(settlement(), line.ref(), Leg.SETTLEMENT).rule()).isEqualTo(MatchRule.AMOUNT_IN_WINDOW);
+    }
+
+    @Test
+    void aDateInTheBankTextIsNotAPayoutReference() {
+        Payout first = ledger.payout("po_20261201", "2026-12-01", "100.00", null);
+        Payout second = ledger.payout("po_20261203", "2026-12-03", "130.00", null);
+        BankLine firstLine = ledger.bank("2026-12-03", "100.00", "EXAMPLEPAY 2026-12-03", null);
+        BankLine secondLine = ledger.bank("2026-12-07", "130.00", "EXAMPLEPAY 12/03/2026 REF 20261201", null);
+        Outcome outcome = settlement();
+        assertMatched(outcome, MatchRule.AMOUNT_IN_WINDOW, first.ref(), firstLine.ref());
+        assertMatched(outcome, MatchRule.AMOUNT_IN_WINDOW, second.ref(), secondLine.ref());
+    }
+
+    @Test
+    void aPayoutIdMadeFromADateIsStillRecognisedWithItsPrefix() {
+        Payout payout = ledger.payout("po_20261203", "2026-12-03", "130.00", null);
+        BankLine line = ledger.bank("2026-12-07", "120.00", "EXAMPLEPAY 2026-12-07 PO 20261203", null);
+        Outcome outcome = settlement();
+        only(outcome, DiscrepancyType.SHORT_DEPOSIT);
+        assertThat(groupOf(outcome, line.ref(), Leg.SETTLEMENT)).isEqualTo(groupOf(outcome, payout.ref(), Leg.SETTLEMENT));
+    }
+
+    @Test
+    void theNameOfTheProcessorIsNotAPayoutReference() {
+        for (String descriptor : List.of("EXAMPLEPAY", "EXAMPLEPAY 24")) {
+            LedgerBuilder ledger = new LedgerBuilder().descriptors(descriptor);
+            Payout named = ledger.payout("po_A00001", "2026-12-01", "100.00", descriptor);
+            Payout other = ledger.payout("po_B00002", "2026-12-02", "75.00", null);
+            BankLine first = ledger.bank("2026-12-02", "100.00", descriptor, null);
+            BankLine second = ledger.bank("2026-12-03", "75.00", descriptor, null);
+            Outcome outcome = Outcomes.onLeg(ledger.reconcile(), Leg.SETTLEMENT);
+            assertMatched(outcome, MatchRule.AMOUNT_IN_WINDOW, named.ref(), first.ref());
+            assertMatched(outcome, MatchRule.AMOUNT_IN_WINDOW, other.ref(), second.ref());
+        }
+    }
+
+    /** "123456" may be a store number. The amount says otherwise, and neither is strong enough to decide alone. */
+    @Test
+    void asksWhenALooseReferenceAndTheAmountPointToDifferentPayouts() {
+        for (String text : List.of("EXAMPLEPAY STORE 1234567", "EXAMPLEPAY STORE 123456")) {
+            LedgerBuilder ledger = new LedgerBuilder();
+            Payout named = ledger.payout("po_1234567", "2026-12-01", "500.00", null);
+            Payout exact = ledger.payout("po_A00001", "2026-12-01", "475.00", null);
+            BankLine line = ledger.bank("2026-12-02", "475.00", text, null);
+            Outcome outcome = Outcomes.onLeg(ledger.reconcile(), Leg.SETTLEMENT);
+            Discrepancy found = only(outcome, DiscrepancyType.AMBIGUOUS_DEPOSIT);
+            assertThat(found.expectedRecords()).containsExactly(named.ref(), exact.ref());
+            assertThat(found.actualRecords()).containsExactly(line.ref());
+            assertThat(found.reason()).contains("po_1234567", "po_A00001", "475.00 USD");
+        }
+    }
+
+    @Test
+    void aCompleteReferenceIsNotDoubtedBecauseOfAnotherPayoutWithThatAmount() {
+        Payout named = ledger.payout("po_1234567", "2026-12-01", "500.00", null);
+        ledger.payout("po_A00001", "2026-12-01", "475.00", null);
+        BankLine line = ledger.bank("2026-12-02", "475.00", "EXAMPLEPAY PO_1234567", null);
+        Outcome outcome = settlement();
+        only(outcome, DiscrepancyType.SHORT_DEPOSIT);
+        assertThat(groupOf(outcome, named.ref(), Leg.SETTLEMENT)).isEqualTo(groupOf(outcome, line.ref(), Leg.SETTLEMENT));
     }
 }
