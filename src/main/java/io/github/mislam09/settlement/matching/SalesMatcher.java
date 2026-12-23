@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -56,6 +57,7 @@ final class SalesMatcher {
     private record OtherCurrency(Sale sale, Entry charge) {
     }
 
+    private static final Pattern AROUND = Pattern.compile("^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$");
     /** A window of up to 24 hours can touch a third date when a day is short because the clocks change. */
     private static final int MOST_DAYS_APART = 2;
 
@@ -125,6 +127,8 @@ final class SalesMatcher {
     private List<OtherCurrency> matchByReference() {
         Map<String, List<Sale>> byOrderId = openSales.values().stream()
                 .collect(Collectors.groupingBy(Sale::orderId));
+        Map<String, List<Sale>> byBareOrderId = openSales.values().stream()
+                .collect(Collectors.groupingBy(sale -> bare(sale.orderId())));
         Map<String, List<Sale>> byLooseOrderId = openSales.values().stream()
                 .collect(Collectors.groupingBy(sale -> PayoutReferences.normalise(sale.orderId())));
         Map<String, List<Sale>> byPaymentRef = openSales.values().stream().filter(s -> s.paymentRef() != null)
@@ -136,7 +140,10 @@ final class SalesMatcher {
             Stream<List<Sale>> named = charge.orderRef() == null
                     ? Stream.of(byPaymentRef.getOrDefault(charge.entryId(), List.of()))
                     : Stream.of(byOrderId.getOrDefault(charge.orderRef(), List.of()),
-                            byLooseOrderId.getOrDefault(PayoutReferences.normalise(charge.orderRef()), List.of()),
+                            byBareOrderId.getOrDefault(bare(charge.orderRef()), List.of()),
+                            // Punctuation inside a number may matter, as in 1-234 and 12-34, so the amount must agree too.
+                            byLooseOrderId.getOrDefault(PayoutReferences.normalise(charge.orderRef()), List.of()).stream()
+                                    .filter(sale -> sale.amount().equals(charge.gross())).toList(),
                             byPaymentRef.getOrDefault(charge.entryId(), List.of()));
             named.filter(sales -> sales.size() == 1).map(List::getFirst)
                     .filter(sale -> !separated(sale, charge)).findFirst().ifPresent(sale -> {
@@ -158,13 +165,39 @@ final class SalesMatcher {
         charged.forEach((sale, charges) -> {
             openSales.remove(sale.id());
             charges.forEach(charge -> openCharges.remove(charge.id()));
-            boolean byOrder = charges.stream().anyMatch(charge -> charge.orderRef() != null);
-            String reason = byOrder
-                    ? (charges.size() == 1 ? "The charge carries" : charges.size() + " charges carry") + " order " + sale.orderId() + "."
-                    : "The sale names charge " + charges.getFirst().entryId() + " as its payment.";
-            orders.add(new Order(MatchRule.REFERENCE, reason, null, List.of(sale), charges));
+            orders.add(new Order(MatchRule.REFERENCE, namedBy(sale, charges), null, List.of(sale), charges));
         });
         return otherCurrency;
+    }
+
+    private static String namedBy(Sale sale, List<Entry> charges) {
+        List<String> reasons = new ArrayList<>();
+        long exact = charges.stream().filter(charge -> sale.orderId().equals(charge.orderRef())).count();
+        if (exact > 0) {
+            reasons.add((exact == 1 ? "The charge carries" : exact + " charges carry") + " order " + sale.orderId() + ".");
+        }
+        for (Entry charge : charges) {
+            String named = charge.orderRef();
+            if (sale.orderId().equals(named)) {
+                continue;
+            }
+            if (named != null && bare(named).equals(bare(sale.orderId()))) {
+                reasons.add("Charge " + charge.entryId() + " carries order " + named + ", which is " + sale.orderId()
+                        + " apart from case and surrounding symbols.");
+            } else if (charge.entryId().equals(sale.paymentRef())) {
+                reasons.add("The sale names charge " + charge.entryId() + " as its payment.");
+            } else {
+                reasons.add("Charge " + charge.entryId() + " carries order " + named + ". The sale is " + sale.orderId()
+                        + ", which has the same letters and digits and the same amount.");
+            }
+        }
+        return String.join(" ", reasons);
+    }
+
+    /** Shops and processors differ in case and in what they put around an order number, as in #1001. */
+    private static String bare(String orderId) {
+        String bare = AROUND.matcher(orderId).replaceAll("").toUpperCase(Locale.ROOT);
+        return bare.isEmpty() ? orderId : bare;
     }
 
     /** Only for records without a reference. A reference that points elsewhere is never overruled by an amount. */

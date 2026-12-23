@@ -40,11 +40,38 @@ class SalesMatchingTest {
 
     @Test
     void doesNotChooseBetweenOrderNumbersThatDifferOnlyInPunctuation() {
-        ledger.sale("A-1", "2026-12-01T10:00", "45.00");
-        ledger.sale("A1.", "2026-12-01T18:00", "45.00");
-        ledger.charge("ch_1", "a1", "2026-12-01T10:01", "45.00", "0", null);
+        ledger.sale("A-10", "2026-12-01T10:00", "45.00");
+        ledger.sale("A1-0", "2026-12-01T18:00", "45.00");
+        ledger.charge("ch_1", "a10", "2026-12-01T10:01", "45.00", "0", null);
         assertThat(types(sales())).containsExactly(DiscrepancyType.SALE_NOT_CHARGED,
                 DiscrepancyType.SALE_NOT_CHARGED, DiscrepancyType.CHARGE_WITHOUT_SALE);
+    }
+
+    @Test
+    void doesNotJoinDifferentOrdersWhoseDigitsHappenToBeTheSame() {
+        ledger.sale("1-234", "2026-12-01T10:00", "50.00");
+        ledger.charge("ch_1", "12-34", "2026-12-01T10:00", "20.00", "0", null);
+        assertThat(types(sales())).containsExactly(DiscrepancyType.SALE_NOT_CHARGED, DiscrepancyType.CHARGE_WITHOUT_SALE);
+    }
+
+    @Test
+    void saysWhatBothSidesCallTheOrderIfTheyDiffer() {
+        Sale hash = ledger.sale("#A1001", "2026-12-01T10:00", "45.00");
+        Entry partial = ledger.charge("ch_1", "a1001", "2026-12-01T10:00", "40.00", "0", null);
+        Sale dashed = ledger.sale("WEB-1002", "2026-12-01T10:00", "46.00");
+        Entry exact = ledger.charge("ch_2", "web1002", "2026-12-01T10:00", "46.00", "0", null);
+        Outcome outcome = sales();
+        assertThat(only(outcome, DiscrepancyType.PARTIAL_PAYMENT).reason()).contains("Charge ch_1 carries order a1001", "#A1001", "5.00 USD");
+        assertMatched(outcome, MatchRule.REFERENCE, dashed.ref(), exact.ref());
+        assertThat(groupOf(outcome, dashed.ref(), Leg.SALES).reason()).contains("carries order web1002", "WEB-1002", "same amount");
+        assertThat(groupOf(outcome, hash.ref(), Leg.SALES)).isEqualTo(groupOf(outcome, partial.ref(), Leg.SALES));
+    }
+
+    @Test
+    void doesNotSayThatAChargeCarriesAnOrderItDoesNotCarry() {
+        Sale sale = ledger.sale("1001", "2026-12-01T10:00", "45.00", "card", "ch_1");
+        ledger.charge("ch_1", "basket 77", "2026-12-01T10:00", "45.00", "0", null);
+        assertThat(groupOf(sales(), sale.ref(), Leg.SALES).reason()).isEqualTo("The sale names charge ch_1 as its payment.");
     }
 
     @Test
