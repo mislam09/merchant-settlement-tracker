@@ -1,0 +1,43 @@
+spring:
+  application:
+    name: merchant-settlement-tracker
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:settlements}
+    username: ${DB_USER:settlements}
+    password: ${DB_PASSWORD:settlements}
+    hikari:
+      maximum-pool-size: 10
+  threads:
+    virtual:
+      enabled: false
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      max-request-size: 26MB
+  thymeleaf:
+    cache: true
+  web:
+    resources:
+      cache:
+        period: 1h
+
+server:
+  address: ${SERVER_ADDRESS:127.0.0.1}
+  port: ${SERVER_PORT:18100}
+  error:
+    whitelabel:
+      enabled: false
+  servlet:
+    session:
+      timeout: 8h
+      cookie:
+        http-only: true
+        same-site: strict
+
+tracker:
+  user: ${TRACKER_USER:owner}
+  # Left empty, a random password is generated and written to the log at each start.
+  password: ${TRACKER_PASSWORD:}
+  workers: 2
+  poll-interval: 500ms
+  lease: 60s
