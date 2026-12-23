@@ -422,10 +422,12 @@ final class SettlementMatcher {
     }
 
     private void reportOtherCurrency(Deposit deposit, Batch batch) {
-        if (!openBatches.remove(batch)) {
+        BankLine line = deposit.line();
+        if (!openBatches.contains(batch) || !openDeposits.containsKey(line.id())) {
+            // One of the two is settled in its own currency, so nothing suggests that it belongs to the other.
             return;
         }
-        BankLine line = deposit.line();
+        openBatches.remove(batch);
         openDeposits.remove(line.id());
         String reason = "The bank line names " + batch.describe() + " but is in " + line.amount().currency()
                 + ", while the payout is in " + batch.currency() + ". Amounts in different currencies are not compared.";

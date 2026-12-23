@@ -230,6 +230,17 @@ class SettlementMatchingTest {
     }
 
     @Test
+    void aLineThatNamesPayoutsInTwoCurrenciesSettlesTheOneInItsOwn() {
+        Payout dollars = ledger.payout("po_A1B2C3D4", "2026-12-01", "100.00", null);
+        Payout euros = ledger.in("EUR").payout("po_E5F6G7H8", "2026-12-01", "50.00", null);
+        BankLine line = ledger.in("USD").bank("2026-12-02", "100.00", "EXAMPLEPAY PO_A1B2C3D4 PO_E5F6G7H8", null);
+        Outcome outcome = settlement();
+        assertMatched(outcome, MatchRule.REFERENCE, dollars.ref(), line.ref());
+        assertThat(outcome.discrepancies()).isEmpty();
+        assertThat(groupOf(outcome, euros.ref(), Leg.SETTLEMENT).state()).isEqualTo(State.WAITING);
+    }
+
+    @Test
     void checksThePayoutAgainstItsEntriesSeparatelyFromTheDeposit() {
         ledger.charge("ch_1", "1", "2026-12-01T10:00", "100.00", "3.00", "po_7Hq2LmXc91");
         Payout payout = ledger.payout("po_7Hq2LmXc91", "2026-12-01", "90.00", null);

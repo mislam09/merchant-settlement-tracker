@@ -5,7 +5,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
-/** Random ledgers with many near-misses: shared amounts, missing and cut-off references, two currencies. */
+/**
+ * Random ledgers with many near-misses: shared amounts, missing and cut-off references, lines that name several
+ * payouts, two currencies.
+ */
 final class RandomLedger {
 
     private static final LocalDate START = LocalDate.parse("2026-11-20");
@@ -52,8 +55,11 @@ final class RandomLedger {
             if (reference != null && random.nextBoolean()) {
                 reference = reference.substring(0, reference.length() - 3);
             }
-            lines.add(ledger.in(currency(random)).bank(date(random), signedAmount(random),
-                    random.nextInt(5) == 0 ? "UNRELATED" : "EXAMPLEPAY", reference));
+            String description = random.nextInt(5) == 0 ? "UNRELATED" : "EXAMPLEPAY";
+            if (!payouts.isEmpty() && random.nextInt(4) == 0) {
+                description += " " + payouts.get(random.nextInt(payouts.size())).payoutId() + " " + payouts.get(random.nextInt(payouts.size())).payoutId();
+            }
+            lines.add(ledger.in(currency(random)).bank(date(random), signedAmount(random), description, reference));
         }
         linkSomething(random, ledger, sales, payouts, lines);
         return ledger.build();
