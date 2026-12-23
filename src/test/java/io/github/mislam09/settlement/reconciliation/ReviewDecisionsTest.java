@@ -58,6 +58,22 @@ class ReviewDecisionsTest extends IntegrationTest {
     }
 
     @Test
+    void aDisputeOverADuplicateChargeIsReportedInTheMonthsItMovesMoney() {
+        importFile("sales.csv", "order_id,sold_at,amount,currency\n1001,2026-12-01 10:00,45.00,USD\n1002,2027-01-20 10:00,1.00,USD\n");
+        importFile("processor.csv", "entry_id,type,created_at,order_id,charge_id,gross,fee,net,currency\n"
+                + "ch_1,charge,2026-12-01 10:00,1001,,45.00,0,45.00,USD\nch_2,charge,2026-12-01 10:02,1001,,45.00,0,45.00,USD\n"
+                + "cb_1,chargeback,2026-12-09 09:00,,ch_2,-45.00,0,-45.00,USD\n"
+                + "cr_1,chargeback_reversal,2027-01-15 09:00,,ch_2,45.00,0,45.00,USD\n"
+                + "ch_3,charge,2027-01-20 10:00,1002,,1.00,0,1.00,USD\n");
+        Statement december = reports.report(YearMonth.of(2026, 12), "USD").sales();
+        Statement january = reports.report(YearMonth.of(2027, 1), "USD").sales();
+        assertThat(december.closing().minor()).as("the customer has the money back").isZero();
+        assertThat(january.closing().minor()).as("the merchant has it again").isEqualTo(-4500);
+        assertThat(december.tiesOut() && january.tiesOut()).isTrue();
+        assertThat(openTypes()).as("nothing was paid out in this example").containsExactly("DUPLICATE_CHARGE", "NOT_PAID_OUT", "NOT_PAID_OUT");
+    }
+
+    @Test
     void anAcceptedDifferenceOpensAgainWhenTheFactsChange() {
         shortDeposit();
         long id = accept("SHORT_DEPOSIT", "Bank fee");

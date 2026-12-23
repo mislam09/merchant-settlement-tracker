@@ -167,7 +167,7 @@ public class ReportService {
         List<Line> lines = new ArrayList<>();
         lines.add(line("Sales paid through the processor", gross(movements, "SALE"), currency));
         lines.add(line("Charged by the processor", gross(movements, "CHARGE"), currency));
-        addUnlessZero(lines, "Given back of what was charged beyond a sale", gross(movements, "CORRECTION"), currency);
+        addUnlessZero(lines, "Overcharges given back", gross(movements, "CORRECTION"), currency);
         return lines;
     }
 
