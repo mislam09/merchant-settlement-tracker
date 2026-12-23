@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: Build and test
+        run: ./mvnw -B -ntp verify
+      - name: Show failures
+        if: failure()
+        run: grep -lE '(Failures|Errors): [1-9]' target/surefire-reports/*.txt | xargs -r head -c 20000
+
+  samples:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Sample files match their generator
+        run: python samples/generate.py && git diff --exit-code samples
+
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Start from a fresh clone
+        run: |
+          docker compose up -d --build
+          curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors -o /dev/null http://127.0.0.1:18100/login
+      - name: Show logs
+        if: failure()
+        run: docker compose logs
