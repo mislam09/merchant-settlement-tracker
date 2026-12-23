@@ -61,8 +61,9 @@ public class ImportQueries {
     public List<CoveredDates> coveredDates() {
         BusinessCalendar calendar = settings.get().toRules().calendar();
         Map<String, List<DateRange>> bySource = new LinkedHashMap<>();
+        List<Source> files = coverage.read().files();
         for (ImportKind kind : ImportKind.values()) {
-            coverage.read().files().stream().filter(file -> file.kind() == RecordTable.of(kind).recordKind())
+            files.stream().filter(file -> file.kind() == RecordTable.of(kind).recordKind())
                     .sorted(Comparator.comparing(Source::currency))
                     .forEach(file -> bySource.computeIfAbsent(kind.label() + (kind == ImportKind.BANK ? ", " + file.currency() : ""),
                             source -> new ArrayList<>()).add(file.dates()));

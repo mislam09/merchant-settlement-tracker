@@ -115,8 +115,10 @@ public class ReviewService {
         endThoseThatNoLongerHold(jdbc.sql("select leg, id from manual_links where removed_at is null")
                 .query((rs, i) -> new Match(Leg.valueOf(rs.getString(1)), rs.getLong(2))).list(), user);
         String exists = """
-                exists (select from sales where %1$s_kind = 'SALE' and id = %1$s_id) or exists (select from processor_entries where %1$s_kind = 'ENTRY' and id = %1$s_id)
-                or exists (select from payouts where %1$s_kind = 'PAYOUT' and id = %1$s_id) or exists (select from bank_lines where %1$s_kind = 'BANK_LINE' and id = %1$s_id)""";
+                exists (select from sales where %1$s_kind = 'SALE' and id = %1$s_id)
+                or exists (select from processor_entries where %1$s_kind = 'ENTRY' and id = %1$s_id)
+                or exists (select from payouts where %1$s_kind = 'PAYOUT' and id = %1$s_id)
+                or exists (select from bank_lines where %1$s_kind = 'BANK_LINE' and id = %1$s_id)""";
         jdbc.sql("delete from separations where not (" + exists.formatted("first") + ") or not (" + exists.formatted("second") + ")").update();
     }
 
@@ -194,14 +196,18 @@ public class ReviewService {
         if (!current.status().equals("OPEN") || !current.fingerprint().equals(seen)) {
             throw new ReviewException("The records changed while you were looking at them. Check the new figures and decide again.");
         }
-        boolean equal = jdbc.sql("select coalesce(expected_minor = actual_minor and expected_currency = actual_currency, false) from discrepancies where id = ?")
+        boolean equal = jdbc.sql("""
+                        select coalesce(expected_minor = actual_minor and expected_currency = actual_currency, false)
+                        from discrepancies where id = ?""")
                 .param(id).query(Boolean.class).single();
         if (!canSettleAsGroup(current.type()) || !equal) {
             throw new ReviewException("Only records that add up to the same amount on both sides can be settled as a group.");
         }
         Leg leg = Leg.valueOf(jdbc.sql("select leg from discrepancies where id = ?").param(id).query(String.class).single());
         long linkId = createLink(leg, true, note, user);
-        jdbc.sql("insert into manual_link_records (link_id, leg, record_kind, record_id) select ?, ?, record_kind, record_id from discrepancy_records where discrepancy_id = ?")
+        jdbc.sql("""
+                        insert into manual_link_records (link_id, leg, record_kind, record_id)
+                        select ?, ?, record_kind, record_id from discrepancy_records where discrepancy_id = ?""")
                 .params(linkId, leg.name(), id).update();
         log(id, user, "SETTLED AS A GROUP", note);
         jobs.requestReconciliation();

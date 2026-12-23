@@ -41,7 +41,8 @@ class SettingsController {
     }
 
     @PostMapping("/settings")
-    String save(@RequestParam String zone, @RequestParam(required = false) String defaultCurrency, @RequestParam int settlementDays, @RequestParam int payoutDays, @RequestParam int saleWindowMinutes,
+    String save(@RequestParam String zone, @RequestParam(required = false) String defaultCurrency,
+                @RequestParam int settlementDays, @RequestParam int payoutDays, @RequestParam int saleWindowMinutes,
                 @RequestParam(required = false) String bankDescriptors, @RequestParam(required = false) String offlineTenders,
                 @RequestParam(required = false) String holidays, RedirectAttributes redirect) {
         try {

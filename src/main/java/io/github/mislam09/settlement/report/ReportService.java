@@ -119,7 +119,8 @@ public class ReportService {
                 matches(currency, from, to),
                 leftOut("select count(*), coalesce(sum(amount_minor), 0) from sales where not in_scope and currency = ? and sold_on >= ? and sold_on < ?",
                         currency, from, to),
-                leftOut("select count(*), coalesce(sum(net_minor), 0) from processor_entries where not in_scope and currency = ? and occurred_on >= ? and occurred_on < ?",
+                leftOut("select count(*), coalesce(sum(net_minor), 0) from processor_entries "
+                                + "where not in_scope and currency = ? and occurred_on >= ? and occurred_on < ?",
                         currency, from, to),
                 leftOut("select count(*), coalesce(sum(amount_minor), 0) from bank_lines where not in_scope and currency = ? and booked_on >= ? and booked_on < ?",
                         currency, from, to),

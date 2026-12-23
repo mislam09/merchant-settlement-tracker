@@ -66,7 +66,7 @@ button:hover, .button:hover { background: var(--accent-soft); }
 button.danger { color: var(--attention); border-color: var(--attention); }
 button.danger:hover { background: var(--attention-soft); }
 .removal { margin-top: 2rem; }
-.removal summary { cursor: pointer; font-weight: 600; }
+.removal summary { cursor: pointer; font-weight: 600; margin-bottom: 0.5rem; }
 .primary { background: var(--accent); color: #fff; }
 .primary:hover { background: #0a4537; }
 .quiet { border-color: transparent; color: var(--muted); font-weight: 400; padding-inline: 0; background: none; }
