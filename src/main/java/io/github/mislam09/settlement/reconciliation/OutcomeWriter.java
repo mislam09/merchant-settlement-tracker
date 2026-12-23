@@ -25,6 +25,8 @@ class OutcomeWriter {
     record Changes(int groups, int discrepancies) {
     }
 
+    private static final int MANY_GROUPS = 1_000;
+
     private final JdbcTemplate jdbc;
     private final BulkCopy bulk;
 
@@ -79,6 +81,10 @@ class OutcomeWriter {
                     insert into match_members (group_id, leg, record_kind, record_id, amount_minor)
                     select g.id, m.leg, m.record_kind, m.record_id, m.amount_minor
                     from new_members m join changed_groups g using (natural_key)""");
+        }
+        if (removed + written >= MANY_GROUPS) {
+            // An automatic analyze during this transaction does not see its rows. The next run would then be planned for empty tables.
+            jdbc.execute("analyze match_groups, match_members");
         }
         return removed + written;
     }
