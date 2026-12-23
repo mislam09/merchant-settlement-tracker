@@ -118,7 +118,7 @@
 <th:block th:fragment="choice(record, ticked)">
   <label class="choice">
     <input type="checkbox" name="record" th:value="${record.ref()}" th:checked="${ticked}">
-    <span><span class="figure" th:text="${@format.money(record.amount())}"></span>
+    <span><span class="figure" th:text="${@format.money(record.amountOn(item.leg()))}"></span><span th:if="${record.net() != null}" th:text="${item.leg().name() == 'SETTLEMENT' ? ' net,' : ' gross,'}"></span>
       <span th:text="${@format.day(record.date())}"></span><span th:if="${record.time()}" th:text="', ' + ${@format.clock(record.time())}"></span>
       <span class="id" th:if="${record.externalId()}" th:text="${record.externalId()}"></span>
       <small th:each="fact : ${record.facts()}" th:if="${fact.name() == 'Description' or fact.name() == 'Reference' or fact.name() == 'Order' or fact.name() == 'Bank reference' or fact.name() == 'Note'}" th:text="${fact.value()}"></small></span>

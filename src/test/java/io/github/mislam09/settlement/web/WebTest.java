@@ -187,6 +187,20 @@ class WebTest extends IntegrationTest {
     }
 
     @Test
+    void offersEntriesForLinkingWithTheAmountThatTheirCounterpartShouldHave() throws Exception {
+        importFile("c.csv", "entry_id,type,created_at,order_id,gross,fee,currency,payout_id\nch_1,charge,2026-12-01,,52.75,1.83,USD,\n"
+                + "ch_2,charge,2026-12-18,1002,9.00,0,USD,\n");
+        importFile("s.csv", "order_id,sold_at,amount,currency\n1001,2026-11-30,1.00,USD\n1002,2026-12-18,9.00,USD\n");
+        assertThat(linkChoices("NOT_PAID_OUT")).as("the bank receives the net amount").contains("50.92 USD</span><span> net,");
+        assertThat(linkChoices("CHARGE_WITHOUT_SALE")).as("the customer paid the gross amount").contains("52.75 USD</span><span> gross,");
+    }
+
+    private String linkChoices(String type) throws Exception {
+        String page = web.perform(get("/review/" + openDiscrepancy(type)).with(PAT)).andReturn().getResponse().getContentAsString();
+        return page.substring(page.indexOf("Link by hand"));
+    }
+
+    @Test
     void aLargeTieCanBeSettledOnItsPage() throws Exception {
         StringBuilder sales = new StringBuilder("order_id,sold_at,amount,currency\n");
         StringBuilder charges = new StringBuilder("entry_id,type,created_at,gross,currency\n");

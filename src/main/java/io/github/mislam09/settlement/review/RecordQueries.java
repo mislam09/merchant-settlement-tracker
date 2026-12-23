@@ -150,7 +150,8 @@ public class RecordQueries {
     private static RecordView view(RecordKind kind, ResultSet rs, EntryType entryType, String label, String externalId,
                                    LocalDateTime time, Money amount, List<Fact> facts) throws SQLException {
         return new RecordView(new RecordRef(kind, rs.getLong("id")), entryType, label, externalId,
-                rs.getObject("shown_on", LocalDate.class), time, amount, List.copyOf(facts), rs.getLong("import_id"),
+                rs.getObject("shown_on", LocalDate.class), time, amount, kind == RecordKind.ENTRY ? money(rs, "net_minor") : null,
+                List.copyOf(facts), rs.getLong("import_id"),
                 rs.getString("filename"), rs.getInt("line_no"));
     }
 
