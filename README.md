@@ -98,7 +98,8 @@ Java 21, Spring Boot 4.2, PostgreSQL 17. Pages are rendered on the server.
   seconds runs out. Failures are retried with growing delays, five times at most. A unique index allows only one
   reconciliation at a time.
 - `reconciliation` always looks at the whole ledger, because deposits cross month ends. It writes only what changed, so
-  running it again changes nothing.
+  running it again changes nothing. If it fails, the pages say which records it stopped at, and the import that brought them
+  can be removed.
 - `review` and `report` read those results. `web` holds the pages.
 
 ### Access
@@ -111,7 +112,10 @@ There is no TLS and no limit on sign-in attempts. If others should reach it, put
 
 - One business and one processor. All bank lines in one currency are treated as one account.
 - Processor amounts must be in the currency that is paid out. Conversions are flagged, not calculated.
-- A shortened reference is recognised if its start is kept, with at least six characters and a digit.
+- A shortened reference is recognised if its start is kept, with at least six characters and a digit. Digits that read as a
+  date within a year of the booking date are not taken for a reference.
+- The dates that a file covers are taken from its rows. If a statement has no line on its last days, those days count as not
+  covered yet.
 - Months cannot be locked. A file that arrives late can change an earlier month's report.
 - Bank lines without an id are told apart by contents and count. If the same day is split over two files, and both hold an
   identical line, the second is taken for a repeat.
@@ -127,7 +131,10 @@ You need Java 21 and Docker. The tests start PostgreSQL in a container.
 ```
 
 They include property tests on 10,000 random ledgers, which check among other things that no record is counted twice and
-that totals are conserved. To run the application without Compose, start a PostgreSQL 17, set `DB_HOST`, `DB_PORT`, `DB_NAME`,
+that totals are conserved. Another test plays random sequences of imports, decisions and removals against the database. After
+every step, reconciliation has to finish and every report has to tie out.
+
+To run the application without Compose, start a PostgreSQL 17, set `DB_HOST`, `DB_PORT`, `DB_NAME`,
 `DB_USER` and `DB_PASSWORD` as needed, and run `./mvnw spring-boot:run`.
 
 ### Throughput
