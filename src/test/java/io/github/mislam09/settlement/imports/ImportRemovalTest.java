@@ -116,8 +116,9 @@ class ImportRemovalTest extends IntegrationTest {
         assertThat(count("sales")).isEqualTo(1);
     }
 
+    /** The last three have failed before. */
     static LongStream seeds() {
-        return LongStream.range(0, 40);
+        return LongStream.concat(LongStream.range(0, 40), LongStream.of(1018, 1100, 1116));
     }
 
     /** Files that overlap, complete and contradict each other, in any order. */

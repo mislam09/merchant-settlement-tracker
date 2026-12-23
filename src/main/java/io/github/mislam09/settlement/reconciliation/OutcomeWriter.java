@@ -114,7 +114,7 @@ class OutcomeWriter {
                     select f.natural_key, f.type, f.leg, 'OPEN', f.reason, f.expected_minor, f.expected_currency, f.actual_minor,
                         f.actual_currency, f.occurred_on, f.fingerprint
                     from found f left join discrepancies old using (natural_key)
-                    where old.id is null or old.status = 'RESOLVED' or (old.fingerprint, old.reason) <> (f.fingerprint, f.reason)
+                    where old.id is null or old.status = 'RESOLVED' or (old.fingerprint, old.reason, old.occurred_on) <> (f.fingerprint, f.reason, f.occurred_on)
                     order by f.occurred_on, f.natural_key
                     on conflict (natural_key) do update set
                         status = case when d.status = 'ACCEPTED' and d.fingerprint = excluded.fingerprint then 'ACCEPTED' else 'OPEN' end,
