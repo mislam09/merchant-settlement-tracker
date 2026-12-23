@@ -209,6 +209,33 @@ class ImportTest extends IntegrationTest {
     }
 
     @Test
+    void readsNegativeFeesAsCostsIfEveryChargeHasThem() {
+        importFile("p.csv", """
+                entry_id,type,created_at,gross,fee,currency
+                ch_1,charge,2026-12-01,100.00,-3.00,USD
+                ch_2,charge,2026-12-01,50.00,0,USD
+                rf_1,refund,2026-12-02,-100.00,1.00,USD
+                """);
+        assertThat(jdbc.queryForList("select external_id || ' ' || fee_minor || ' ' || net_minor from processor_entries order by 1", String.class))
+                .containsExactly("ch_1 300 9700", "ch_2 0 5000", "rf_1 -100 -9900");
+    }
+
+    @Test
+    void refusesToGuessWhatANegativeFeeMeansIfOtherChargesHavePositiveOnes() {
+        ImportView done = importFile("p.csv", """
+                entry_id,type,created_at,gross,fee,net,currency
+                ch_1,charge,2026-12-01,100.00,3.00,,USD
+                ch_2,charge,2026-12-01,50.00,-1.50,,USD
+                ch_3,charge,2026-12-01,50.00,-1.50,48.50,USD
+                ch_4,charge,2026-12-01,50.00,-1.50,51.50,USD
+                """);
+        assertThat(jdbc.queryForList("select external_id || ' ' || fee_minor || ' ' || net_minor from processor_entries order by 1", String.class))
+                .containsExactly("ch_1 300 9700", "ch_3 150 4850", "ch_4 -150 5150");
+        assertThat(importQueries.notes(done.id())).singleElement()
+                .satisfies(note -> assertThat(note.message()).contains("fee is negative", "no net"));
+    }
+
+    @Test
     void aFileThatNamesNoCurrencyTakesTheOneFromTheSettings() {
         String bank = "booked_on,amount,description\n2026-12-01,-900.00,RENT\n";
         ImportView refused = importFile("bank.csv", bank);

@@ -21,9 +21,11 @@ import java.time.temporal.TemporalAccessor;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.Optional;
 
 /** Reads a CSV file into canonical rows. A bad row is noted and left out, and the rest of the file goes on. */
@@ -49,6 +51,8 @@ final class FileParser {
     private final ZoneId fileZone;
     private final DateTimeFormatter dateFormatter;
     private final Map<String, Integer> identicalLines = new HashMap<>();
+    private String text;
+    private Set<Integer> chargeFeeSigns;
     private Header header;
 
     private FileParser(FileFormat format, ZoneId businessZone) {
@@ -73,7 +77,8 @@ final class FileParser {
         if (decoded.text().indexOf('\0') >= 0) {
             throw new FileProblem("This is not a text file. Export the data as CSV.");
         }
-        CsvReader reader = new CsvReader(decoded.text(), format.delimiter());
+        text = decoded.text();
+        CsvReader reader = new CsvReader(text, format.delimiter());
         if (!reader.hasNext()) {
             throw new FileProblem("The file is empty.");
         }
@@ -145,13 +150,57 @@ final class FileParser {
                 text(Field.TENDER, cells), text(Field.PAYMENT_ID, cells));
     }
 
-    private List<String> readEntry(List<String> cells) {
-        String typeName = required(Field.TYPE, cells);
-        String type = ENTRY_TYPES.get(typeName.toLowerCase(Locale.ROOT).replaceAll("[ -]", "_"));
+    private String entryType(List<String> cells) {
+        String name = required(Field.TYPE, cells);
+        String type = ENTRY_TYPES.get(name.toLowerCase(Locale.ROOT).replaceAll("[ -]", "_"));
         if (type == null) {
-            throw new IllegalArgumentException("Unknown entry type \"" + typeName + "\". Known types are charge, refund,"
+            throw new IllegalArgumentException("Unknown entry type \"" + name + "\". Known types are charge, refund,"
                     + " chargeback, chargeback_reversal, fee, adjustment and payout");
         }
+        return type;
+    }
+
+    /**
+     * Some processors write what they keep as a negative fee. The net of the row shows which convention applies.
+     * Without one, the charges of the whole file show it, because hardly any charge earns the merchant a fee.
+     */
+    private Money asCost(Money fee, Money gross, Money net, boolean charge) {
+        if (chargeFeeSigns == null) {
+            chargeFeeSigns = chargeFeeSigns();
+        }
+        boolean costsAreNegative = chargeFeeSigns.equals(Set.of(-1));
+        if (net != null) {
+            boolean negated = !gross.minus(fee).equals(net) && gross.plus(fee).equals(net);
+            return negated && (fee.minor() < 0 || costsAreNegative) ? fee.negated() : fee;
+        }
+        if (charge && !costsAreNegative) {
+            throw new IllegalArgumentException("The fee is negative, unlike the fees of other charges in the file, and there is no net"
+                    + " that shows whether it was kept or paid out");
+        }
+        return costsAreNegative ? fee.negated() : fee;
+    }
+
+    private Set<Integer> chargeFeeSigns() {
+        Set<Integer> signs = new HashSet<>();
+        CsvReader again = new CsvReader(text, format.delimiter());
+        again.next();
+        while (again.hasNext()) {
+            CsvReader.Row row = again.next();
+            try {
+                if (row.problem() == null && row.fields().size() == header.width() && !isPayoutRow(row.fields())
+                        && entryType(row.fields()).equals("CHARGE") && header.value(Field.FEE, row.fields()) != null) {
+                    signs.add(Long.signum(money(Field.FEE, row.fields()).minor()));
+                }
+            } catch (IllegalArgumentException e) {
+                // The row is reported where it is read.
+            }
+        }
+        signs.remove(0);
+        return signs;
+    }
+
+    private List<String> readEntry(List<String> cells) {
+        String type = entryType(cells);
         When created = when(Field.CREATED_AT, cells);
         Money gross = money(Field.GROSS, cells);
         Money fee = header.value(Field.FEE, cells) == null ? new Money(0, gross.currency()) : money(Field.FEE, cells);
@@ -165,11 +214,11 @@ final class FileParser {
             gross = gross.negated();
             net = net == null ? null : net.minor() > 0 ? net.negated() : net;
         }
+        if (fee.minor() < 0 || fee.minor() > 0 && !type.equals("CHARGE")) {
+            fee = asCost(fee, gross, net, type.equals("CHARGE"));
+        }
         if (net == null) {
             net = gross.minus(fee);
-        } else if (fee.minor() < 0 && gross.plus(fee).equals(net)) {
-            // Some processors write what they keep as a negative fee. The net shows which convention applies.
-            fee = fee.negated();
         }
         return row(required(Field.ENTRY_ID, cells), type, text(Field.ORDER_REF, cells), text(Field.PARENT_ID, cells),
                 gross.minor(), fee.minor(), net.minor(), gross.currency(), created.date(), created.instant(),
