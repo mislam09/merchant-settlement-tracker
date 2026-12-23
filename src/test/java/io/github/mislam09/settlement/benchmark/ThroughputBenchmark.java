@@ -16,8 +16,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * Measures import and reconciliation of one year of synthetic card sales. Prints the median of several rounds, each on
- * an empty database, after one round that is not counted.
+ * Measures import and reconciliation of one year of synthetic card sales. Prints the median and the extremes of several
+ * rounds, each on an empty database, after one round that is not counted.
  */
 @Tag("benchmark")
 class ThroughputBenchmark extends IntegrationTest {

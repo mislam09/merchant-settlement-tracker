@@ -152,18 +152,18 @@ To run the application without Compose, start a PostgreSQL 17, set `DB_HOST`, `D
 
 ### Throughput
 
-One year of synthetic data: 50,000 sales, 51,000 processor entries, 365 payouts and 365 bank lines. Median of five rounds,
-after one that is not counted.
+One year of synthetic data: 50,000 sales, 51,000 processor entries, 365 payouts and 365 bank lines. Median and slowest of
+five rounds, after one that is not counted.
 
-| Step | Rows | Seconds | Rows per second |
-| --- | ---: | ---: | ---: |
-| Import sales | 50,000 | 1.33 | 37,700 |
-| Import processor entries | 51,000 | 1.63 | 31,300 |
-| Import the sales again with one new row | 50,001 | 0.95 | 52,900 |
-| Reconcile everything | 101,730 | 1.97 | 51,800 |
-| Reconcile again without changes | 101,730 | 0.68 | 151,000 |
+| Step | Rows | Median, seconds | Slowest, seconds | Rows per second |
+| --- | ---: | ---: | ---: | ---: |
+| Import sales | 50,000 | 0.90 | 0.90 | 55,500 |
+| Import processor entries | 51,000 | 1.10 | 1.29 | 46,400 |
+| Import the sales again with one new row | 50,001 | 0.68 | 0.71 | 73,500 |
+| Reconcile everything | 101,730 | 1.35 | 1.41 | 75,100 |
+| Reconcile again without changes | 101,730 | 0.43 | 0.45 | 234,800 |
 
-With 300,000 sales, a single round took 7.6 s to import the sales and 10.9 s to reconcile 606,730 records. The heap was
+With 300,000 sales, a single round took 4.9 s to import the sales and 7.2 s to reconcile 606,730 records. The heap was
 1 GB. Measured on 23 December 2026 on an Apple M6 with 12 cores and 32 GB, with PostgreSQL in a virtual machine and other
 work running at the same time:
 
