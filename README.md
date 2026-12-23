@@ -33,8 +33,8 @@ To try it with the [synthetic sample files](samples/README.md):
 
 ## What it does
 
-**Import.** Four kinds of file are recognised by these column names and common variants. Other layouts, delimiters, date patterns and decimal
-commas can be described under Settings, File formats.
+**Import.** Four kinds of file are recognised by these column names and common variants. Other layouts, delimiters, date
+patterns and decimal commas can be described under Settings, File formats.
 
 | File | Needed columns | Used if present |
 | --- | --- | --- |
@@ -90,7 +90,8 @@ neutralised.
 Java 21, Spring Boot 4.2, PostgreSQL 17. Pages are rendered on the server.
 
 - `matching` is the core. It is plain Java without a database or framework: a ledger goes in, matches and discrepancies
-  come out. Every record that takes part is in exactly one match per side, and each match's balance equals the sum of what explains it.
+  come out. Every record that takes part is in exactly one match per side, and each match's balance equals the sum of
+  what explains it.
 - `money` keeps amounts as whole minor units with a currency and its number of decimals (0 for JPY, 3 for KWD). There is
   no floating point, and adding two currencies is an error.
 - `imports` loads a file into a staging table with `COPY` and compares it with what is known, in one transaction.
