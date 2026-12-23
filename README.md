@@ -116,8 +116,8 @@ You need Java 21 and Docker. The tests start PostgreSQL in a container.
 ./mvnw verify
 ```
 
-They include property tests that reconcile 50,000 random ledgers and check that no record is counted twice and that totals
-are conserved. To run the application without Compose, start a PostgreSQL 17, set `DB_HOST`, `DB_PORT`, `DB_NAME`,
+They include property tests on 10,000 random ledgers, which check among other things that no record is counted twice and
+that totals are conserved. To run the application without Compose, start a PostgreSQL 17, set `DB_HOST`, `DB_PORT`, `DB_NAME`,
 `DB_USER` and `DB_PASSWORD` as needed, and run `./mvnw spring-boot:run`.
 
 ### Throughput
