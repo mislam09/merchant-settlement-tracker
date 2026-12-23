@@ -51,7 +51,7 @@ review. Bad rows are listed with their line number and reason, and the rest of t
 
 1. a link made by a person
 2. the same order number, charge id or payout id
-3. a shortened payout id and the exact amount within the expected business days
+3. a shortened payout id and the exact amount, first within the expected business days and otherwise reported as late
 4. the exact amount within the expected days, or minutes for a sale and its charge
 5. the only combination of two to four payouts or bank lines that adds up exactly
 6. a shortened payout id that fits one payout only, although the amount differs

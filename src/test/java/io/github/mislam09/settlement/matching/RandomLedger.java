@@ -29,7 +29,8 @@ final class RandomLedger {
             boolean reported = random.nextInt(4) > 0;
             String id = "po_" + (random.nextInt(4) == 0 ? "SAME01" : "KEY" + i) + "%04d".formatted(random.nextInt(3) * 1000 + i);
             ledger.in(currency(random));
-            if (!reported) {
+            boolean onlyNamed = random.nextInt(10) == 0;
+            if (!reported && !onlyNamed) {
                 ledger.charge("ch_p" + i, "o" + random.nextInt(14), time(random), amount(random), "0", id);
             }
             payouts.add(ledger.payout(id, date(random), reported ? signedAmount(random) : null, null));

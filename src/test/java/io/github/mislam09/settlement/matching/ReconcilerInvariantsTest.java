@@ -50,11 +50,11 @@ class ReconcilerInvariantsTest {
 
         Set<RecordRef> sales = refs(ledger.sales().stream().map(Sale::ref));
         sales.addAll(refs(ledger.entries().stream().filter(e -> e.type() == EntryType.CHARGE).map(Entry::ref)));
-        List<RecordRef> salesMembers = members(outcome, Leg.SALES).stream().map(Member::ref).filter(ref -> !isRefund(ledger, ref)).toList();
+        List<RecordRef> salesMembers = members(outcome, Leg.SALES).stream().map(Member::ref).filter(ref -> !isReturn(ledger, ref)).toList();
         assertThat(salesMembers).doesNotHaveDuplicates();
         assertThat(union(salesMembers, outcome.outOfScope(), RecordKind.SALE, RecordKind.ENTRY)).isEqualTo(sales);
 
-        Set<RecordRef> settlement = refs(ledger.payouts().stream().map(Payout::ref));
+        Set<RecordRef> settlement = refs(describedPayouts(ledger).map(Payout::ref));
         settlement.addAll(refs(ledger.bankLines().stream().map(BankLine::ref)));
         settlement.addAll(refs(ledger.entries().stream().filter(e -> !isInPayout(ledger, e)).map(Entry::ref)));
         List<RecordRef> settlementMembers = members(outcome, Leg.SETTLEMENT).stream().map(Member::ref).toList();
@@ -82,7 +82,7 @@ class ReconcilerInvariantsTest {
 
             long sales = total(ledger.sales().stream().filter(s -> !outcome.outOfScope().contains(s.ref())).map(Sale::amount), currency);
             long charges = total(ledger.entries().stream().filter(e -> e.type() == EntryType.CHARGE).map(Entry::gross), currency);
-            long corrections = total(members(outcome, Leg.SALES).stream().filter(m -> isRefund(ledger, m.ref())).map(Member::amount), currency);
+            long corrections = total(members(outcome, Leg.SALES).stream().filter(m -> isReturn(ledger, m.ref())).map(Member::amount), currency);
             assertThat(total(members(outcome, Leg.SALES).stream().map(Member::amount), currency))
                     .isEqualTo(sales - charges + corrections);
         }
@@ -136,7 +136,7 @@ class ReconcilerInvariantsTest {
         Ledger ledger = RandomLedger.of(seed);
         Outcome outcome = Reconciler.reconcile(ledger);
         List<Batch> left = batchesLeftForCombinations(ledger, outcome);
-        PayoutReferences references = new PayoutReferences(ledger.payouts());
+        PayoutReferences references = new PayoutReferences(describedPayouts(ledger).toList());
         for (MatchGroup group : outcome.groups()) {
             List<Member> lines = group.members().stream().filter(m -> m.ref().kind() == RecordKind.BANK_LINE).toList();
             if (group.rule() != MatchRule.COMBINATION || lines.size() != 1) {
@@ -168,23 +168,37 @@ class ReconcilerInvariantsTest {
     }
 
     private static List<Batch> batchesLeftForCombinations(Ledger ledger, Outcome outcome) {
+        Set<String> late = outcome.discrepancies().stream().filter(d -> d.type() == DiscrepancyType.DEPOSIT_TIMING)
+                .map(d -> d.key().substring(0, d.key().lastIndexOf(":BANK_LINE"))).collect(Collectors.toSet());
+        Set<RecordRef> takenByEarlierRules = outcome.discrepancies().stream()
+                .filter(d -> d.leg() == Leg.SETTLEMENT && (d.type() == DiscrepancyType.CURRENCY_MISMATCH
+                        || d.type() == DiscrepancyType.AMBIGUOUS_DEPOSIT && !d.reason().contains("combinations")))
+                .flatMap(d -> d.expectedRecords().stream()).collect(Collectors.toSet());
         Set<RecordRef> left = outcome.groups().stream().filter(g -> g.leg() == Leg.SETTLEMENT)
-                .filter(g -> g.rule() == MatchRule.UNMATCHED || g.rule() == MatchRule.COMBINATION)
-                .flatMap(g -> g.members().stream()).map(Member::ref).collect(Collectors.toSet());
-        Stream<Batch> payouts = ledger.payouts().stream().filter(p -> left.contains(p.ref())).map(p -> Batch.ofPayout(p,
+                .filter(g -> g.rule() == MatchRule.UNMATCHED || g.rule() == MatchRule.COMBINATION
+                        || g.rule() == MatchRule.PARTIAL_REFERENCE_ONLY || g.rule() == MatchRule.PARTIAL_REFERENCE && late.contains(g.key()))
+                .flatMap(g -> g.members().stream()).map(Member::ref).filter(ref -> !takenByEarlierRules.contains(ref))
+                .collect(Collectors.toSet());
+        Stream<Batch> payouts = describedPayouts(ledger).filter(p -> left.contains(p.ref())).map(p -> Batch.ofPayout(p,
                 ledger.entries().stream().filter(e -> p.payoutId().equals(e.payoutRef()) && e.currency().equals(p.currency())).toList()));
         Stream<Batch> days = ledger.entries().stream().filter(e -> left.contains(e.ref()))
                 .collect(Collectors.groupingBy(e -> e.currency() + e.date())).values().stream().map(Batch::ofUnpaidDay);
         return Stream.concat(payouts, days).toList();
     }
 
+    /** Leaves out payouts that are only a name, without a report or an entry. */
+    private static Stream<Payout> describedPayouts(Ledger ledger) {
+        return ledger.payouts().stream().filter(p -> p.date() != null || ledger.entries().stream()
+                .anyMatch(e -> p.payoutId().equals(e.payoutRef()) && p.currency().equals(e.currency())));
+    }
+
     private static boolean isInPayout(Ledger ledger, Entry entry) {
         return ledger.payouts().stream().anyMatch(p -> p.payoutId().equals(entry.payoutRef()) && p.currency().equals(entry.currency()));
     }
 
-    private static boolean isRefund(Ledger ledger, RecordRef ref) {
+    private static boolean isReturn(Ledger ledger, RecordRef ref) {
         return ref.kind() == RecordKind.ENTRY
-                && ledger.entries().stream().anyMatch(e -> e.id() == ref.id() && e.type() == EntryType.REFUND);
+                && ledger.entries().stream().anyMatch(e -> e.id() == ref.id() && e.type() != EntryType.CHARGE);
     }
 
     private static List<Member> members(Outcome outcome, Leg leg) {

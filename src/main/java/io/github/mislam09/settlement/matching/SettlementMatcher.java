@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -55,6 +56,7 @@ final class SettlementMatcher {
     private final Ledger ledger;
     private final Rules rules;
     private final Results results;
+    private final List<Payout> payouts;
     private final Map<RecordRef, Batch> batchByRecord = new HashMap<>();
     private final Set<Batch> openBatches = new LinkedHashSet<>();
     private final Map<Long, Deposit> openDeposits = new LinkedHashMap<>();
@@ -67,6 +69,7 @@ final class SettlementMatcher {
         this.ledger = ledger;
         this.rules = ledger.rules();
         this.results = results;
+        this.payouts = withoutBareNames(ledger);
         buildBatches();
         this.processorCovered = DateRange.of(Stream.concat(ledger.entries().stream().map(Entry::date),
                 openBatches.stream().map(Batch::date)));
@@ -79,16 +82,29 @@ final class SettlementMatcher {
         readBankLines();
         applyManualLinks();
         matchByReference();
-        matchByAmount(MatchRule.PARTIAL_REFERENCE);
-        matchByAmount(MatchRule.AMOUNT_IN_WINDOW);
+        matchByAmount(MatchRule.PARTIAL_REFERENCE, this::inWindow);
+        matchByAmount(MatchRule.AMOUNT_IN_WINDOW, this::inWindow);
         matchCombinations();
+        matchByAmount(MatchRule.PARTIAL_REFERENCE, (batch, deposit) -> true);
         matchByPartialReferenceOnly();
         openBatches.forEach(this::judgeUnmatched);
         openDeposits.values().forEach(this::judgeUnmatched);
     }
 
+    /**
+     * A payout that neither a report nor any entry describes is only a name, for example from a row that lost
+     * against the recorded version. It has no amount and no date to match.
+     */
+    private static List<Payout> withoutBareNames(Ledger ledger) {
+        record Name(String payoutId, String currency) {
+        }
+        Set<Name> itemised = ledger.entries().stream().map(e -> new Name(e.payoutRef(), e.currency())).collect(Collectors.toSet());
+        return ledger.payouts().stream().filter(payout -> payout.date() != null
+                || itemised.contains(new Name(payout.payoutId(), payout.currency()))).toList();
+    }
+
     private void buildBatches() {
-        Map<String, Payout> payouts = ledger.payouts().stream().collect(Collectors.toMap(Payout::payoutId, p -> p));
+        Map<String, Payout> payoutById = payouts.stream().collect(Collectors.toMap(Payout::payoutId, p -> p));
         Set<RecordRef> linkedByHand = ledger.links().stream().filter(link -> link.leg() == Leg.SETTLEMENT)
                 .flatMap(link -> link.records().stream()).collect(Collectors.toSet());
         record Day(String currency, LocalDate date) {
@@ -96,15 +112,14 @@ final class SettlementMatcher {
         Map<String, List<Entry>> byPayout = new HashMap<>();
         Map<Day, List<Entry>> unpaid = new LinkedHashMap<>();
         for (Entry entry : ledger.entries()) {
-            Payout payout = payouts.get(entry.payoutRef());
+            Payout payout = payoutById.get(entry.payoutRef());
             if (payout != null && payout.currency().equals(entry.currency())) {
                 byPayout.computeIfAbsent(payout.payoutId(), id -> new ArrayList<>()).add(entry);
             } else if (!linkedByHand.contains(entry.ref())) {
                 unpaid.computeIfAbsent(new Day(entry.currency(), entry.date()), day -> new ArrayList<>()).add(entry);
             }
         }
-        payouts.values().stream().sorted(Comparator.comparingLong(Payout::id)).forEach(payout ->
-                addBatch(Batch.ofPayout(payout, byPayout.getOrDefault(payout.payoutId(), List.of()))));
+        payouts.forEach(payout -> addBatch(Batch.ofPayout(payout, byPayout.getOrDefault(payout.payoutId(), List.of()))));
         unpaid.values().forEach(entries -> addBatch(Batch.ofUnpaidDay(entries)));
     }
 
@@ -115,7 +130,7 @@ final class SettlementMatcher {
     }
 
     private void readBankLines() {
-        PayoutReferences references = new PayoutReferences(ledger.payouts());
+        PayoutReferences references = new PayoutReferences(payouts);
         Set<Long> linkedByHand = ledger.links().stream().flatMap(link -> link.records().stream())
                 .filter(ref -> ref.kind() == RecordKind.BANK_LINE).map(RecordRef::id).collect(Collectors.toSet());
         for (BankLine line : ledger.bankLines()) {
@@ -150,7 +165,7 @@ final class SettlementMatcher {
             for (RecordRef ref : link.records()) {
                 if (ref.kind() == RecordKind.BANK_LINE) {
                     deposits.add(openDeposits.get(ref.id()));
-                } else if (!batchByRecord.containsKey(ref)) {
+                } else if (ref.kind() == RecordKind.ENTRY && !batchByRecord.containsKey(ref)) {
                     unpaid.add(entries.get(ref.id()));
                 } else if (openBatches.contains(batchByRecord.get(ref))) {
                     // Entries linked before they had a payout id now stand for that payout.
@@ -194,19 +209,19 @@ final class SettlementMatcher {
         otherCurrency.forEach(this::reportOtherCurrency);
     }
 
-    private void matchByAmount(MatchRule rule) {
+    private void matchByAmount(MatchRule rule, BiPredicate<Batch, Deposit> rightTime) {
         boolean byReference = rule == MatchRule.PARTIAL_REFERENCE;
         List<Batch> batches = openBatches.stream().filter(batch -> batch.expectedDeposit().minor() != 0).toList();
         for (var component : Pairing.components(batches, List.copyOf(openDeposits.values()), Batch::expectedDeposit,
-                Deposit::amount, (batch, deposit) -> inWindow(batch, deposit) && !separated(batch, deposit)
+                Deposit::amount, (batch, deposit) -> rightTime.test(batch, deposit) && !separated(batch, deposit)
                         && (byReference ? deposit.namesInPart(batch) : deposit.hits().isEmpty()))) {
             Batch batch = component.left().getFirst();
             Deposit deposit = component.right().getFirst();
             if (!component.isOnlyChoice()) {
                 reportAmbiguity(component.left(), component.right(), plural(component.left().size(), "payout") + " and "
                         + plural(component.right().size(), "bank line") + " of " + batch.expectedDeposit()
-                        + " fall in the same window, and " + (byReference ? "the shortened references fit more than one."
-                        : "no reference tells them apart."));
+                        + (byReference ? " go together equally well, because the shortened references fit more than one."
+                        : " fall in the same window, and no reference tells them apart."));
             } else {
                 String reason = byReference
                         ? "The bank line carries the start of the reference of " + batch.describe() + " and the exact amount."
@@ -328,7 +343,7 @@ final class SettlementMatcher {
             results.add(discrepancy(type, Leg.SETTLEMENT, key, reason + difference, expected, received, batchRefs, lineRefs,
                     List.of(new Effect(key, surplus.negated(), date)), date));
         }
-        if (rule == MatchRule.REFERENCE && batches.size() == 1) {
+        if ((rule == MatchRule.REFERENCE || rule == MatchRule.PARTIAL_REFERENCE) && batches.size() == 1) {
             checkTiming(key, batches.getFirst(), deposits);
         }
         batches.forEach(batch -> checkComposition(batch, key, date));

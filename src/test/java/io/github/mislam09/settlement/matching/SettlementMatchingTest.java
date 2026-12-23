@@ -152,6 +152,34 @@ class SettlementMatchingTest {
     }
 
     @Test
+    void aLateDepositIsRecognisedByAShortenedReferenceAndTheExactAmount() {
+        Payout payout = ledger.payout("po_7Hq2LmXc91", "2026-12-01", "512.40", null);
+        BankLine line = ledger.bank("2026-12-14", "512.40", "EXAMPLEPAY PO7HQ2LM", null);
+        Outcome outcome = settlement();
+        assertThat(types(outcome)).containsExactly(DiscrepancyType.DEPOSIT_TIMING);
+        assertThat(groupOf(outcome, payout.ref(), Leg.SETTLEMENT)).isEqualTo(groupOf(outcome, line.ref(), Leg.SETTLEMENT));
+    }
+
+    @Test
+    void theWindowDecidesFirstWhenAShortenedReferenceFitsTwoPayouts() {
+        Payout early = ledger.payout("po_ABC1234567", "2026-12-01", "500.00", null);
+        Payout late = ledger.payout("po_ABC1239999", "2026-12-14", "500.00", null);
+        BankLine second = ledger.bank("2026-12-16", "500.00", "EXAMPLEPAY POABC123", null);
+        BankLine first = ledger.bank("2026-12-03", "500.00", "EXAMPLEPAY POABC123", null);
+        Outcome outcome = settlement();
+        assertMatched(outcome, MatchRule.PARTIAL_REFERENCE, early.ref(), first.ref());
+        assertMatched(outcome, MatchRule.PARTIAL_REFERENCE, late.ref(), second.ref());
+    }
+
+    @Test
+    void doesNotGuessWhichPayoutALateDepositSettles() {
+        ledger.payout("po_ABC1234567", "2026-12-01", "500.00", null);
+        ledger.payout("po_ABC1239999", "2026-12-02", "500.00", null);
+        ledger.bank("2026-12-21", "500.00", "EXAMPLEPAY POABC123", null);
+        assertThat(types(settlement())).containsExactly(DiscrepancyType.AMBIGUOUS_DEPOSIT);
+    }
+
+    @Test
     void findsTheOnlyPayoutsThatAddUpToOneDeposit() {
         Payout friday = ledger.payout("po_A00001", "2026-12-04", "310.10", null);
         Payout saturday = ledger.payout("po_B00002", "2026-12-05", "125.55", null);
