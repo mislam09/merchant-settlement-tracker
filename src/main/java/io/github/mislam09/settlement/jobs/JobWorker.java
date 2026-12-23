@@ -12,6 +12,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.SmartLifecycle;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -69,7 +70,10 @@ public class JobWorker implements SmartLifecycle {
             });
         } catch (LeaseLostException e) {
             log.warn("Job {} was taken over by another worker", job.id());
-        } catch (RuntimeException e) {
+        } catch (ConcurrencyFailureException e) {
+            log.info("Job {} ({}) met a concurrent change and starts over", job.id(), job.type());
+            fail(job, handler, "Data changed while the job ran: " + e.getMessage());
+        } catch (RuntimeException | OutOfMemoryError | StackOverflowError e) {
             log.warn("Job {} ({}) failed on attempt {}", job.id(), job.type(), job.attempts(), e);
             fail(job, handler, e.getClass().getSimpleName() + ": " + e.getMessage());
         }
