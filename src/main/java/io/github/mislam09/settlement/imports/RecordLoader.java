@@ -55,6 +55,12 @@ class RecordLoader {
                 learned || added + completed + conflicting > 0);
     }
 
+    /** Records only the payouts that these rows of a file of entries mention. */
+    void applyMentionedPayouts(long importId, ParsedFile entries) {
+        stage(RecordTable.ENTRIES, entries.rows());
+        createMentionedPayouts(importId);
+    }
+
     /** Once a file with a column for the payout id has listed an entry, a blank means that it was not paid out yet. */
     private boolean noteWhetherPayoutsAreKnown(long importId, boolean given) {
         return jdbc.update("update processor_entries e set payout_known = ? from staged s where s.external_id = e.external_id "
@@ -154,7 +160,7 @@ class RecordLoader {
     private void createMentionedPayouts(long importId) {
         jdbc.update("insert into payouts (external_id, currency, import_id, line_no) "
                 + "select distinct on (e.payout_ref) e.payout_ref, e.currency, ?, s.line_no "
-                + "from staged s join processor_entries e using (external_id) where e.payout_ref is not null "
+                + "from staged s join processor_entries e using (external_id) where e.payout_ref is not null and s.payout_ref is not null "
                 + "order by e.payout_ref, s.line_no on conflict (external_id) do nothing", importId);
     }
 

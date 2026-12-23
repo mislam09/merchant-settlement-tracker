@@ -57,23 +57,33 @@ public class ImportRemoval {
         jdbc.update("delete from " + table.tableName() + ofTouched);
 
         Set<String> touched = new HashSet<>(jdbc.queryForList("select external_id from touched", String.class));
-        for (long other : jdbc.queryForList("select id from imports where kind = ? and id <> ? and status in ('DONE', 'REMOVING') order by finished_at, id",
-                Long.class, table.kind().name(), importId)) {
-            ParsedFile file = files.parseAgain(other).only(touched);
-            if (!file.rows().isEmpty()) {
-                loader.apply(other, table, file, new ArrayList<>());
-                restoreIds(table.tableName(), "");
-                restoreIds("record_conflicts", " and t.kind = '" + table.kind() + "' and t.incoming = o.incoming");
-                repeatDecisions(other);
+        // A payout is recorded as soon as any file mentions it, which may have been a file of entries.
+        Set<String> mentioning = table != RecordTable.PAYOUTS ? Set.of() : new HashSet<>(jdbc.queryForList(
+                "select external_id from processor_entries where payout_ref in (select external_id from touched)", String.class));
+        for (Other other : others(importId, table, !mentioning.isEmpty())) {
+            ParsedFile file = files.parseAgain(other.id()).only(other.table() == table ? touched : mentioning);
+            if (file.rows().isEmpty()) {
+                continue;
             }
-        }
-        if (table == RecordTable.PAYOUTS) {
-            jdbc.update("insert into payouts (external_id, currency, import_id, line_no) "
-                    + "select distinct on (payout_ref) payout_ref, currency, import_id, line_no from processor_entries "
-                    + "where payout_ref in (select external_id from touched) order by payout_ref, import_id, line_no on conflict (external_id) do nothing");
-            restoreIds("payouts", "");
+            if (other.table() == table) {
+                loader.apply(other.id(), table, file, new ArrayList<>());
+            } else {
+                loader.applyMentionedPayouts(other.id(), file);
+            }
+            restoreIds(table.tableName(), "");
+            restoreIds("record_conflicts", " and t.kind = '" + table.kind() + "' and t.incoming = o.incoming");
+            repeatDecisions(other.id());
         }
         return touched.size() - jdbc.queryForObject("select count(*) from " + table.tableName() + ofTouched, Integer.class);
+    }
+
+    private record Other(long id, RecordTable table) {
+    }
+
+    private List<Other> others(long importId, RecordTable table, boolean withEntries) {
+        return jdbc.query("select id, kind from imports where (kind = ? or ? and kind = ?) and id <> ? and status in ('DONE', 'REMOVING') "
+                + "order by finished_at, id", (rs, i) -> new Other(rs.getLong("id"), RecordTable.of(ImportKind.valueOf(rs.getString("kind")))),
+                table.kind().name(), withEntries, RecordTable.ENTRIES.kind().name(), importId);
     }
 
     /**

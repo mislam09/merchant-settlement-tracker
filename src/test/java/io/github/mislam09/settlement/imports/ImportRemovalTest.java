@@ -151,10 +151,11 @@ class ImportRemovalTest extends IntegrationTest {
             String day = "2026-12-0" + (1 + id / 2);
             String amount = (random.nextInt(4) == 0 ? 20 + id : 10 + id) + ".00";
             boolean blank = random.nextInt(3) == 0;
+            String currency = random.nextInt(4) == 0 ? "EUR" : "USD";
             rows.append(switch (kind) {
                 case 0 -> "100" + id + "," + day + "," + amount + ",USD\n";
-                case 1 -> "ch_" + id + ",charge," + day + "," + (blank ? "" : "100" + id) + "," + amount + ",0,USD," + (random.nextBoolean() ? "" : "po_Batch00" + id / 3) + "\n";
-                case 2 -> "po_Batch00" + id / 3 + "," + day + "," + amount + ",USD," + (blank ? "" : "TRACE000" + id) + "\n";
+                case 1 -> "ch_" + id + ",charge," + day + "," + (blank ? "" : "100" + id) + "," + amount + ",0," + currency + "," + (random.nextBoolean() ? "" : "po_Batch00" + id / 3) + "\n";
+                case 2 -> "po_Batch00" + id / 3 + "," + day + "," + amount + "," + currency + "," + (blank ? "" : "TRACE000" + id) + "\n";
                 default -> day + ",EXAMPLEPAY " + (blank ? "" : "PO_BATCH00" + id / 3) + "," + amount + ",USD\n";
             });
         }
@@ -165,8 +166,8 @@ class ImportRemovalTest extends IntegrationTest {
         List<String> all = new ArrayList<>();
         for (String query : List.of(
                 "select concat_ws('|', 'sale', external_id, sold_on, amount_minor) from sales",
-                "select concat_ws('|', 'entry', external_id, order_ref, gross_minor, coalesce(payout_ref, '-'), occurred_on, payout_known, in_scope) from processor_entries",
-                "select concat_ws('|', 'payout', external_id, coalesce(amount_minor, 0), initiated_on, coalesce(bank_ref, '-')) from payouts",
+                "select concat_ws('|', 'entry', external_id, order_ref, gross_minor, currency, coalesce(payout_ref, '-'), occurred_on, payout_known, in_scope) from processor_entries",
+                "select concat_ws('|', 'payout', external_id, currency, coalesce(amount_minor, 0), initiated_on, coalesce(bank_ref, '-')) from payouts",
                 "select concat_ws('|', 'line', external_id, booked_on, amount_minor, description) from bank_lines",
                 "select concat_ws('|', 'conflict', c.kind, external_id, incoming, filename) from record_conflicts c join imports i on i.id = import_id",
                 "select concat_ws('|', 'covered', filename, first_on, last_on) from import_coverage join imports i on i.id = import_id",
