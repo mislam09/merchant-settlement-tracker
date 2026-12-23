@@ -296,7 +296,9 @@ final class SettlementMatcher {
                 reportContradiction(reason, members, naming, rivals);
             }
         });
-        otherCurrency.forEach(this::reportOtherCurrency);
+        // If several lines name one payout, which of them is shown with it must not depend on the order of the files.
+        otherCurrency.entrySet().stream().sorted(Map.Entry.comparingByKey(Comparator.comparing((Deposit deposit) -> deposit.line().date())
+                .thenComparing(deposit -> deposit.amount().minor()))).forEach(named -> reportOtherCurrency(named.getKey(), named.getValue()));
     }
 
     /**
@@ -535,15 +537,15 @@ final class SettlementMatcher {
                 unpaid = listedUntil.isAfter(due);
                 reason = entries + " had no payout " + (unpaid
                         ? rules.payoutDays() + " business days later. The processor records run to " + listedUntil + "."
-                        : "when they were exported. The file that lists them runs to " + listedUntil + ", and a payout is due by " + due + "."
+                        : "at the time of the export. The file runs to " + listedUntil + ", and a payout is due by " + due + "."
                                 + NEWER_EXPORT);
             } else {
                 LocalDate arrival = rules.calendar().plus(due, rules.settlementDays());
                 Periods bank = bankCovered(batch.currency());
                 unpaid = bank.beyond(batch.date(), arrival).isPresent();
-                reason = "The processor's file does not say when " + entries + " were paid out. "
+                reason = "The processor's file does not say when it paid out " + entries + ". "
                         + (bank.isEmpty() ? "No " + batch.currency() + " bank statement has been imported yet."
-                        : "The imported " + batch.currency() + " bank statement covers " + bank + (unpaid ? " and has no line that fits them."
+                        : "The imported " + batch.currency() + " bank statement covers " + bank + (unpaid ? " and has no line that fits."
                         : ", and not all of " + batch.date() + " to " + arrival + "."));
             }
             state = unpaid ? State.DISCREPANT : State.WAITING;

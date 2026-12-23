@@ -35,6 +35,7 @@ public class ImportRemoval {
         RecordTable table = RecordTable.of(ImportKind.valueOf(jdbc.queryForObject("select kind from imports where id = ?", String.class, importId)));
         jdbc.execute("create temporary table touched (external_id text primary key, id bigint not null) on commit drop");
         jdbc.execute("create temporary table decided (external_id text, incoming jsonb, id bigint, decision text) on commit drop");
+        jdbc.execute("create temporary table mentioned (external_id text primary key) on commit drop");
         int removed = takeBack(importId, table);
         if (table == RecordTable.ENTRIES) {
             takeBack(importId, RecordTable.PAYOUTS);
@@ -53,6 +54,7 @@ public class ImportRemoval {
         jdbc.update("insert into decided select external_id, incoming, id, case when not (decision = 'REPLACED' and exists (select from record_conflicts used "
                 + "where used.kind = c.kind and used.external_id = c.external_id and used.import_id = ? and used.decision = 'REPLACED' and used.id > c.id)) "
                 + "then decision end from record_conflicts c" + ofTouched + " and kind = ?", importId, table.kind().name());
+        noteMentionedPayouts(table);
         jdbc.update("delete from record_conflicts" + ofTouched + " and kind = ?", table.kind().name());
         jdbc.update("delete from " + table.tableName() + ofTouched);
 
@@ -74,7 +76,16 @@ public class ImportRemoval {
             restoreIds("record_conflicts", " and t.kind = '" + table.kind() + "' and t.incoming = o.incoming");
             repeatDecisions(other.id());
         }
+        noteMentionedPayouts(table);
         return touched.size() - jdbc.queryForObject("select count(*) from " + table.tableName() + ofTouched, Integer.class);
+    }
+
+    /** The first entry that mentions a payout sets its currency, so payouts depend on the entries that change now. */
+    private void noteMentionedPayouts(RecordTable table) {
+        if (table == RecordTable.ENTRIES) {
+            jdbc.update("insert into mentioned select distinct payout_ref from processor_entries where payout_ref is not null "
+                    + "and external_id in (select external_id from touched) on conflict do nothing");
+        }
     }
 
     private record Other(long id, RecordTable table) {
@@ -93,7 +104,8 @@ public class ImportRemoval {
     private void collectTouched(long importId, RecordTable table) {
         jdbc.execute("truncate touched, decided");
         jdbc.update("insert into touched select external_id, id from " + table.tableName() + " where import_id = ? or external_id in "
-                + "(select external_id from record_conflicts where kind = ? and import_id = ?)", importId, table.kind().name(), importId);
+                + "(select external_id from record_conflicts where kind = ? and import_id = ?)"
+                + (table == RecordTable.PAYOUTS ? " or external_id in (select external_id from mentioned)" : ""), importId, table.kind().name(), importId);
         boolean filledBlanks = jdbc.queryForObject("select rows_completed > 0 and kind = ? from imports where id = ?", Boolean.class,
                 table.kind().name(), importId);
         if (filledBlanks) {
