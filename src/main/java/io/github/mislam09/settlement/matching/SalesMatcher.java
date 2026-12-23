@@ -233,16 +233,18 @@ final class SalesMatcher {
         order.sales().forEach(sale -> dates.add(sale.date()));
         order.charges().forEach(charge -> dates.add(charge.date()));
 
-        // A refund first gives back whatever was charged beyond the sale. The rest is an ordinary return.
+        // A refund or chargeback first gives back whatever was charged beyond the sale. The rest is an ordinary
+        // return. A dispute that the merchant wins brings the money back, and with it the surplus.
         Money surplus = charged.minus(sold);
-        List<Entry> refunds = order.returns().stream().filter(e -> e.type() == EntryType.REFUND)
-                .sorted(Comparator.comparing(Entry::date).thenComparing(Entry::id)).toList();
-        for (Entry refund : refunds) {
-            long givenBack = Math.min(surplus.minor(), -refund.gross().minor());
-            if (givenBack > 0) {
-                members.add(new Member(refund.ref(), new Money(givenBack, currency)));
-                dates.add(refund.date());
+        long disputed = 0;
+        for (Entry entry : order.returns().stream().sorted(Comparator.comparing(Entry::date).thenComparing(Entry::id)).toList()) {
+            long givenBack = entry.type().isReturn() ? Math.min(surplus.minor(), -entry.gross().minor())
+                    : -Math.min(disputed, entry.gross().minor());
+            if (entry.type().isReturn() ? givenBack > 0 : givenBack < 0) {
+                members.add(new Member(entry.ref(), new Money(givenBack, currency)));
+                dates.add(entry.date());
                 surplus = surplus.minus(new Money(givenBack, currency));
+                disputed += entry.type() == EntryType.REFUND ? 0 : givenBack;
             }
         }
         boolean corrected = members.size() > order.sales().size() + order.charges().size();
@@ -252,7 +254,7 @@ final class SalesMatcher {
         String reason = order.reason();
         if (surplus.minor() == 0) {
             state = State.MATCHED;
-            reason += corrected ? " The amount charged beyond the sale was refunded." : "";
+            reason += corrected ? " The amount charged beyond the sale went back to the customer." : "";
         } else if (order.sales().isEmpty() && !coveredBySales(date)) {
             state = State.WAITING;
             reason = salesCovered.map(range -> "The sales records end on " + range.last() + ".")
@@ -279,9 +281,9 @@ final class SalesMatcher {
         return switch (type) {
             case PARTIAL_PAYMENT -> " The sale was " + sold + ", so " + size + " was never charged.";
             case DUPLICATE_CHARGE -> " The sale explains " + sold + " of the " + charged
-                    + " charged. The remaining " + size + " repeats a charge and has not been refunded.";
+                    + " charged. The remaining " + size + " repeats a charge and has not gone back to the customer.";
             case OVERCHARGED -> " The customer paid " + size + " more than the sale of " + sold
-                    + ", and it has not been refunded.";
+                    + ", and it has not gone back.";
             default -> "";
         };
     }

@@ -53,7 +53,7 @@ public class ReportService {
             union all
             select e.currency, e.occurred_on, 'CORRECTION', m.amount_minor, 0, 0 from match_members m
                 join processor_entries e on e.id = m.record_id
-            where m.leg = 'SALES' and m.record_kind = 'ENTRY' and e.type = 'REFUND'""";
+            where m.leg = 'SALES' and m.record_kind = 'ENTRY' and e.type <> 'CHARGE'""";
 
     /** The same amounts reached through the matches. A payout is spread over the dates of its entries. */
     private static final String SETTLEMENT_MEMBERS = """
@@ -167,7 +167,7 @@ public class ReportService {
         List<Line> lines = new ArrayList<>();
         lines.add(line("Sales paid through the processor", gross(movements, "SALE"), currency));
         lines.add(line("Charged by the processor", gross(movements, "CHARGE"), currency));
-        addUnlessZero(lines, "Refunds of amounts charged beyond a sale", gross(movements, "CORRECTION"), currency);
+        addUnlessZero(lines, "Given back of what was charged beyond a sale", gross(movements, "CORRECTION"), currency);
         return lines;
     }
 

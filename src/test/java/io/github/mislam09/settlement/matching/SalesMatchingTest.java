@@ -116,6 +116,18 @@ class SalesMatchingTest {
     }
 
     @Test
+    void aDuplicateThatTheCustomerDisputedIsAProblemAgainOnceTheDisputeIsWon() {
+        Sale sale = ledger.sale("1001", "2026-12-01T10:00", "45.00");
+        ledger.charge("ch_1", "1001", "2026-12-01T10:00", "45.00", "0", null);
+        ledger.charge("ch_2", "1001", "2026-12-01T10:02", "45.00", "0", null);
+        Entry dispute = ledger.entry("cb_1", EntryType.CHARGEBACK, null, "ch_2", "2026-12-09T09:00", "-45.00", "15.00", null);
+        assertMatched(sales(), MatchRule.REFERENCE, sale.ref(), dispute.ref());
+        ledger.entry("cr_1", EntryType.CHARGEBACK_REVERSAL, null, "ch_2", "2026-12-15T09:00", "45.00", "0", null);
+        Discrepancy found = only(sales(), DiscrepancyType.DUPLICATE_CHARGE);
+        assertThat(found.effects()).extracting(Effect::amount).containsExactly(usd("-45.00"));
+    }
+
+    @Test
     void anOrdinaryReturnLeavesTheSaleSettled() {
         Sale sale = ledger.sale("1001", "2026-12-01T10:00", "45.00");
         ledger.charge("ch_1", "1001", "2026-12-01T10:00", "45.00", "0", null);
