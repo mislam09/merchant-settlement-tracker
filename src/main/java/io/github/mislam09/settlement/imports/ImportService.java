@@ -101,14 +101,15 @@ public class ImportService implements JobHandler {
         }
         List<Note> notes = new ArrayList<>(parsed.notes());
         long rejected = parsed.notes().stream().filter(note -> note.outcome() == ParsedFile.Outcome.REJECTED).count();
-        RecordLoader.Counts counts = loader.load(importId, RecordTable.of(file.kind()), parsed.rows(), notes);
+        RecordLoader.Counts counts = loader.load(importId, RecordTable.of(file.kind()), parsed, notes);
         store(importId, notes);
         jdbc.sql("""
                         update imports set status = 'DONE', charset = ?, rows_new = ?, rows_known = ?, rows_completed = ?,
-                            rows_conflicting = ?, rows_rejected = ?, finished_at = clock_timestamp()
+                            rows_conflicting = ?, rows_rejected = ?, ignored_columns = ?, without_payout_ids = ?, finished_at = clock_timestamp()
                         where id = ?""")
                 .params(parsed.charset(), counts.added(), counts.known(), counts.completed(), counts.conflicting(),
-                        rejected, importId).update();
+                        rejected, parsed.ignoredColumns().toArray(String[]::new), file.kind() == ImportKind.PROCESSOR && !parsed.payoutIds(),
+                        importId).update();
         if (counts.changedAnything()) {
             jobs.requestReconciliation();
         }

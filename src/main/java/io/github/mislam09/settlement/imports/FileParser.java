@@ -106,7 +106,7 @@ final class FileParser {
         if (rows.isEmpty() && notes.isEmpty()) {
             throw new FileProblem("The file has a header but no rows.");
         }
-        return new ParsedFile(decoded.charset(), rows, notes);
+        return new ParsedFile(decoded.charset(), rows, notes, header.ignored(), header.has(Field.PAYOUT_ID));
     }
 
     private static Note note(CsvReader.Row row, Outcome outcome, String message) {

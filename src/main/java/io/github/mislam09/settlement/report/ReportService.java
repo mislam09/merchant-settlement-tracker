@@ -38,7 +38,7 @@ public class ReportService {
      */
     private static final String SETTLEMENT_RECORDS = """
             select currency, occurred_on as on_date, type as kind, gross_minor as gross, -fee_minor as fee,
-                net_minor - gross_minor + fee_minor as rest from processor_entries
+                net_minor - gross_minor + fee_minor as rest from processor_entries where in_scope
             union all
             select p.currency, p.initiated_on, 'PAYOUT', p.amount_minor, 0, 0 from payouts p
             where p.amount_minor is not null and not exists (
@@ -112,17 +112,30 @@ public class ReportService {
         OffsetDateTime reconciledAt = jdbc.sql("select max(finished_at) from reconciliation_runs")
                 .query(OffsetDateTime.class).optional().orElse(null);
         boolean pending = jdbc.sql("select exists (select from jobs where status in ('QUEUED', 'RUNNING'))").query(Boolean.class).single();
-        Movement charges = settlement.getOrDefault("CHARGE", Movement.NONE);
+        Cost cost = cost(currency, from, to);
         return new PeriodReport(month, currency,
                 statement(Leg.SETTLEMENT, SETTLEMENT_MEMBERS, settlementActivity(settlement, currency), settlement, currency, from, to),
                 statement(Leg.SALES, SALES_MEMBERS, salesActivity(sales, currency), sales, currency, from, to),
                 matches(currency, from, to),
                 leftOut("select count(*), coalesce(sum(amount_minor), 0) from sales where not in_scope and currency = ? and sold_on >= ? and sold_on < ?",
                         currency, from, to),
+                leftOut("select count(*), coalesce(sum(net_minor), 0) from processor_entries where not in_scope and currency = ? and occurred_on >= ? and occurred_on < ?",
+                        currency, from, to),
                 leftOut("select count(*), coalesce(sum(amount_minor), 0) from bank_lines where not in_scope and currency = ? and booked_on >= ? and booked_on < ?",
                         currency, from, to),
-                new Money(-settlement.values().stream().mapToLong(Movement::fee).sum(), currency),
-                new Money(charges.gross(), currency), reconciledAt, pending);
+                cost.fees(), cost.charges(), reconciledAt, pending);
+    }
+
+    private record Cost(Money fees, Money charges) {
+    }
+
+    private Cost cost(String currency, LocalDate from, LocalDate to) {
+        return jdbc.sql("""
+                        select coalesce(sum(fee_minor), 0), coalesce(sum(gross_minor) filter (where type = 'CHARGE'), 0)
+                        from processor_entries where currency = ? and occurred_on >= ? and occurred_on < ?""")
+                .params(currency, from, to)
+                .query((rs, i) -> new Cost(new Money(rs.getBigDecimal(1).longValueExact(), currency),
+                        new Money(rs.getBigDecimal(2).longValueExact(), currency))).single();
     }
 
     /** Sums for one kind of record: everything before the month, and the parts within it. */

@@ -62,7 +62,10 @@ final class SettlementMatcher {
     private final Map<Long, Deposit> openDeposits = new LinkedHashMap<>();
     private final Map<Object, String> notes = new HashMap<>();
     private final Map<LocalDate, LocalDate> lastExpectedDays = new HashMap<>();
+    /** Currencies in which only the payout report says what was paid out. */
+    private final Set<String> withoutPayoutIds = new HashSet<>();
     private final Periods processorCovered;
+    private final Periods payoutsCovered;
     private final Periods entriesCovered;
     private final Map<String, Periods> bankCovered = new HashMap<>();
 
@@ -73,6 +76,7 @@ final class SettlementMatcher {
         this.payouts = withoutBareNames(ledger);
         buildBatches();
         this.processorCovered = ledger.coverage().ofProcessor(rules.calendar());
+        this.payoutsCovered = ledger.coverage().of(RecordKind.PAYOUT, rules.calendar());
         this.entriesCovered = ledger.coverage().of(RecordKind.ENTRY, rules.calendar());
     }
 
@@ -109,11 +113,18 @@ final class SettlementMatcher {
         }
         Map<String, List<Entry>> byPayout = new HashMap<>();
         Map<Day, List<Entry>> unpaid = new LinkedHashMap<>();
+        Set<String> reported = payouts.stream().filter(payout -> payout.date() != null).map(Payout::currency).collect(Collectors.toSet());
         for (Entry entry : ledger.entries()) {
             Payout payout = payoutById.get(entry.payoutRef());
             if (payout != null && payout.currency().equals(entry.currency())) {
                 byPayout.computeIfAbsent(payout.payoutId(), id -> new ArrayList<>()).add(entry);
-            } else if (!linkedByHand.contains(entry.ref())) {
+            } else if (linkedByHand.contains(entry.ref())) {
+                continue;
+            } else if (!entry.payoutKnown() && reported.contains(entry.currency())) {
+                // It is in one of the reported payouts, but in which one is unknown. Counting both would count the money twice.
+                results.leaveOut(entry.ref());
+                withoutPayoutIds.add(entry.currency());
+            } else {
                 unpaid.computeIfAbsent(new Day(entry.currency(), entry.date()), day -> new ArrayList<>()).add(entry);
             }
         }
@@ -404,7 +415,8 @@ final class SettlementMatcher {
 
     private void judgeUnmatched(Deposit deposit) {
         BankLine line = deposit.line();
-        Optional<DateRange> covered = processorCovered.around(line.date());
+        Periods known = withoutPayoutIds.contains(line.amount().currency()) ? payoutsCovered : processorCovered;
+        Optional<DateRange> covered = known.around(line.date());
         String reason;
         if (covered.isPresent()) {
             LocalDate first = covered.get().first();
@@ -417,8 +429,8 @@ final class SettlementMatcher {
                     line.amount(), List.of(), List.of(line.ref()),
                     List.of(new Effect(groupKey(deposit), line.amount().negated(), line.date())), line.date()));
         } else {
-            reason = processorCovered.isEmpty() ? "No processor records have been imported yet."
-                    : "The imported processor records cover " + processorCovered + ", which leaves " + line.date() + " open.";
+            reason = known.isEmpty() ? "No processor records have been imported yet."
+                    : "The imported processor records cover " + known + ", which leaves " + line.date() + " open.";
         }
         results.add(single(deposit, covered.isPresent() ? State.DISCREPANT : State.WAITING, reason));
     }
@@ -482,7 +494,7 @@ final class SettlementMatcher {
         Payout payout = batch.payout();
         Money stated = payout.amount();
         if (batch.entries().isEmpty()) {
-            if (entriesCovered.around(batch.date()).isPresent()) {
+            if (entriesCovered.around(batch.date()).isPresent() && !withoutPayoutIds.contains(batch.currency())) {
                 results.add(discrepancy(DiscrepancyType.PAYOUT_COMPOSITION, Leg.SETTLEMENT, batch.key(),
                         "The processor paid out " + stated + ", but no entry carries this payout id, so its make-up cannot be checked.",
                         null, stated, List.of(), List.of(payout.ref()), List.of(), date));

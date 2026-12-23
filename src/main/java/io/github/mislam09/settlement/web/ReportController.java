@@ -51,6 +51,7 @@ class ReportController {
         write(csv, "Processor to bank", report.settlement());
         write(csv, "Sales to processor", report.sales());
         csv.row("Left out", "Sales not paid through the processor (" + report.offlineSales().count() + ")", report.offlineSales().amount(), currency);
+        csv.row("Left out", "Entries without a payout id (" + report.entriesWithoutPayoutId().count() + ")", report.entriesWithoutPayoutId().amount(), currency);
         csv.row("Left out", "Bank lines not from the processor (" + report.otherBankLines().count() + ")", report.otherBankLines().amount(), currency);
         return Downloads.csv("reconciliation-" + month + "-" + currency + ".csv", csv);
     }

@@ -31,6 +31,7 @@ final class LedgerBuilder {
     private final List<Source> files = new ArrayList<>();
     private Set<String> descriptors = Set.of();
     private String currency = "USD";
+    private boolean payoutIds = true;
     private long nextId = 1;
 
     static Money money(String amount, String currency) {
@@ -39,6 +40,12 @@ final class LedgerBuilder {
 
     LedgerBuilder in(String currency) {
         this.currency = currency;
+        return this;
+    }
+
+    /** The entries that follow come from a file without a column for the payout id. */
+    LedgerBuilder withoutPayoutIds() {
+        payoutIds = false;
         return this;
     }
 
@@ -70,7 +77,7 @@ final class LedgerBuilder {
         Money grossMoney = money(gross, currency);
         Money feeMoney = money(fee, currency);
         Entry entry = new Entry(nextId++, entryId, type, orderRef, parentRef, grossMoney, feeMoney, grossMoney.minus(feeMoney),
-                date(when), instant(when), payoutRef);
+                date(when), instant(when), payoutRef, payoutIds);
         entries.add(entry);
         return entry;
     }

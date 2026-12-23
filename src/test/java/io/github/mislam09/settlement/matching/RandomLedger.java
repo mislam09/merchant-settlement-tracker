@@ -38,9 +38,13 @@ final class RandomLedger {
             }
             payouts.add(ledger.payout(id, date(random), reported ? signedAmount(random) : null, null));
         }
+        boolean payoutIds = random.nextInt(5) > 0;
+        if (!payoutIds) {
+            ledger.withoutPayoutIds();
+        }
         for (int i = 0; i < random.nextInt(16); i++) {
             ledger.in(currency(random));
-            String payoutRef = payouts.isEmpty() || random.nextInt(3) == 0 ? null : payouts.get(random.nextInt(payouts.size())).payoutId();
+            String payoutRef = !payoutIds || payouts.isEmpty() || random.nextInt(3) == 0 ? null : payouts.get(random.nextInt(payouts.size())).payoutId();
             String orderRef = random.nextInt(3) == 0 ? null : "O" + random.nextInt(14);
             ledger.charge("ch_" + i, orderRef, time(random), amount(random), String.valueOf(random.nextInt(2)), payoutRef);
             if (random.nextInt(3) == 0) {

@@ -38,6 +38,7 @@ class OutcomeWriter {
         int discrepancies = writeDiscrepancies(outcome.discrepancies());
         writeScope("sales", RecordKind.SALE, outcome.outOfScope());
         writeScope("bank_lines", RecordKind.BANK_LINE, outcome.outOfScope());
+        writeScope("processor_entries", RecordKind.ENTRY, outcome.outOfScope());
         return new Changes(groups, discrepancies);
     }
 

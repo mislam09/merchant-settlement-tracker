@@ -19,11 +19,8 @@ import org.springframework.stereotype.Component;
 @Component
 class RecordLoader {
 
-    record Counts(int added, int known, int completed, int conflicting) {
-
-        boolean changedAnything() {
-            return added + completed + conflicting > 0;
-        }
+    /** @param changedAnything whether the ledger now differs */
+    record Counts(int added, int known, int completed, int conflicting, boolean changedAnything) {
     }
 
     private final JdbcTemplate jdbc;
@@ -35,18 +32,27 @@ class RecordLoader {
     }
 
     /** @param notes receives one note for each row that conflicts or repeats an earlier row of the file */
-    Counts load(long importId, RecordTable table, List<ParsedRow> rows, List<Note> notes) {
-        stage(table, rows);
+    Counts load(long importId, RecordTable table, ParsedFile file, List<Note> notes) {
+        stage(table, file.rows());
         recordCoverage(importId, table);
         int added = insertNew(importId, table);
         classifyOthers(importId, table);
         int completed = fillBlanks(table);
         int conflicting = recordConflicts(importId, table, notes);
         noteRepeats(notes);
+        boolean learned = false;
         if (table == RecordTable.ENTRIES) {
             createMentionedPayouts(importId);
+            learned = noteWhetherPayoutsAreKnown(importId, file.payoutIds());
         }
-        return new Counts(added, rows.size() - added - completed - conflicting, completed, conflicting);
+        return new Counts(added, file.rows().size() - added - completed - conflicting, completed, conflicting,
+                learned || added + completed + conflicting > 0);
+    }
+
+    /** Once a file with a column for the payout id has listed an entry, a blank means that it was not paid out yet. */
+    private boolean noteWhetherPayoutsAreKnown(long importId, boolean given) {
+        return jdbc.update("update processor_entries e set payout_known = ? from staged s where s.external_id = e.external_id "
+                + "and e.payout_known <> ? and (? or e.import_id = ?)", given, given, given, importId) > 0;
     }
 
     private void stage(RecordTable table, List<ParsedRow> rows) {

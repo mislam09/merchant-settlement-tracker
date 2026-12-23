@@ -52,7 +52,7 @@ class ReconcilerInvariantsTest {
         sales.addAll(refs(ledger.entries().stream().filter(e -> e.type() == EntryType.CHARGE).map(Entry::ref)));
         List<RecordRef> salesMembers = members(outcome, Leg.SALES).stream().map(Member::ref).filter(ref -> !isReturn(ledger, ref)).toList();
         assertThat(salesMembers).doesNotHaveDuplicates();
-        assertThat(union(salesMembers, outcome.outOfScope(), RecordKind.SALE, RecordKind.ENTRY)).isEqualTo(sales);
+        assertThat(union(salesMembers, outcome.outOfScope(), RecordKind.SALE)).isEqualTo(sales);
 
         Set<RecordRef> settlement = refs(describedPayouts(ledger).map(Payout::ref));
         settlement.addAll(refs(ledger.bankLines().stream().map(BankLine::ref)));
@@ -72,7 +72,7 @@ class ReconcilerInvariantsTest {
         Ledger ledger = RandomLedger.of(seed);
         Outcome outcome = Reconciler.reconcile(ledger);
         for (String currency : List.of("USD", "JPY")) {
-            long entries = total(ledger.entries().stream().map(Entry::net), currency);
+            long entries = total(ledger.entries().stream().filter(e -> !outcome.outOfScope().contains(e.ref())).map(Entry::net), currency);
             long unitemised = total(ledger.payouts().stream().filter(p -> p.amount() != null)
                     .filter(p -> ledger.entries().stream().noneMatch(e -> p.payoutId().equals(e.payoutRef()) && e.currency().equals(p.currency())))
                     .map(Payout::amount), currency);

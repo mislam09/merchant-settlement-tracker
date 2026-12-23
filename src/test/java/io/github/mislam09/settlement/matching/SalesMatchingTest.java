@@ -206,7 +206,7 @@ class SalesMatchingTest {
     void reportsAnEntryWhoseNetDoesNotFollowFromItsParts() {
         ledger.sale("1001", "2026-12-01T10:00", "45.00");
         ledger.add(new Entry(900, "ch_1", EntryType.CHARGE, "1001", null, usd("45.00"), usd("1.61"), usd("43.93"),
-                LocalDate.parse("2026-12-01"), null, null));
+                LocalDate.parse("2026-12-01"), null, null, true));
         Discrepancy found = only(sales(), DiscrepancyType.ENTRY_INCONSISTENT);
         assertThat(found.expected()).isEqualTo(usd("43.39"));
         assertThat(found.actual()).isEqualTo(usd("43.93"));

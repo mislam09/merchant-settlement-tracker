@@ -9,15 +9,16 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /** Finds each field's column in a header row. Case, spaces and punctuation in column names do not matter. */
 final class Header {
 
     private final Map<Field, Integer> positions = new EnumMap<>(Field.class);
-    private final int width;
+    private final List<String> names;
 
-    private Header(int width) {
-        this.width = width;
+    private Header(List<String> names) {
+        this.names = names;
     }
 
     static Header read(List<String> names, FileFormat format) {
@@ -60,7 +61,7 @@ final class Header {
                 throw new FileProblem("The column name \"" + names.get(i).strip() + "\" appears twice.");
             }
         }
-        Header header = new Header(names.size());
+        Header header = new Header(names);
         for (Field field : format.kind().fields()) {
             List<String> candidates = format.columns().containsKey(field) ? List.of(format.columns().get(field))
                     : field.knownNames();
@@ -71,7 +72,13 @@ final class Header {
     }
 
     int width() {
-        return width;
+        return names.size();
+    }
+
+    /** Columns that no field was found for. One of them may hold something that the merchant expects to be used. */
+    List<String> ignored() {
+        return IntStream.range(0, names.size()).filter(i -> !positions.containsValue(i)).mapToObj(i -> names.get(i).strip())
+                .filter(name -> !name.isEmpty()).toList();
     }
 
     boolean has(Field field) {

@@ -20,6 +20,9 @@
   </dl>
   <p class="hint" th:if="${import.completed() > 0}">Completed rows filled in something that was blank before, such as a payout id.</p>
   <p class="hint" th:if="${import.conflicting() > 0}">Conflicting rows were not applied. Each different version is an item in <a th:href="@{/review(family='Inconsistent')}">review</a>.</p>
+  <p th:unless="${import.ignoredColumns().isEmpty()}">Columns that were not used: <strong th:text="${#strings.listJoin(import.ignoredColumns(), ', ')}"></strong>.
+    If one of them matters, say so in a <a th:href="@{/formats(kind=${import.kind()})}">file format</a>.</p>
+  <p th:if="${import.withoutPayoutIds()}">This file has no column for the payout id. If you import a payout report as well, its payouts are compared with the bank, but not with the entries they are made of.</p>
   <h2 th:if="${import.status() == 'DONE'}">Rows that need attention</h2>
   <p class="empty" th:if="${notes.isEmpty() and import.status() == 'DONE'}">Every row was read.</p>
   <div class="scroll" th:unless="${notes.isEmpty()}" tabindex="0" role="region" aria-label="Rows that need attention">

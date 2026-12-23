@@ -9,7 +9,7 @@ import java.util.List;
 
 /** One month in one currency. */
 public record PeriodReport(YearMonth month, String currency, Statement settlement, Statement sales, List<RuleCount> matches,
-                           LeftOut offlineSales, LeftOut otherBankLines, Money fees, Money grossCharges, OffsetDateTime reconciledAt,
+                           LeftOut offlineSales, LeftOut entriesWithoutPayoutId, LeftOut otherBankLines, Money fees, Money grossCharges, OffsetDateTime reconciledAt,
                            boolean pending) {
 
     /**

@@ -59,7 +59,8 @@ class LedgerReader {
         return jdbc.sql("select * from processor_entries").query((rs, i) -> new Entry(rs.getLong("id"),
                 rs.getString("external_id"), EntryType.valueOf(rs.getString("type")), rs.getString("order_ref"),
                 rs.getString("parent_ref"), money(rs, "gross_minor"), money(rs, "fee_minor"), money(rs, "net_minor"),
-                rs.getObject("occurred_on", LocalDate.class), instant(rs, "occurred_at"), rs.getString("payout_ref"))).list();
+                rs.getObject("occurred_on", LocalDate.class), instant(rs, "occurred_at"), rs.getString("payout_ref"),
+                rs.getBoolean("payout_known"))).list();
     }
 
     private List<Payout> payouts() {
