@@ -43,7 +43,8 @@ patterns and decimal commas can be described under Settings, File formats.
 | Payouts | `payout_id`, `initiated_on`, `amount` | `currency`, `bank_reference` |
 | Bank statement | `booked_on`, and `amount` or `credit` with `debit` | `currency`, `description`, `reference`, `line_id` |
 
-Without `payout_id`, payouts are compared with the bank but not with the entries they are made of. Columns that are not
+Without `payout_id`, payouts are compared with the bank but not with the entries they are made of. On dates that no payout
+report covers either, each day's entries are expected at the bank as one deposit. Columns that are not
 recognised are named on the page of the import. Many bank exports have no `currency` column. Set the currency of such files
 in **Settings** first. A `fee` is positive if you pay it. If every charge in a file has a negative fee, those are read as
 costs too.
@@ -51,6 +52,9 @@ costs too.
 Importing a file twice, or a file that overlaps an earlier one, adds nothing twice. Two identical bank lines in one file
 stay two lines. If a known id comes back with other contents, the recorded version stays and the difference goes to
 review. Bad rows are listed with their line number and reason, and the rest of the file is imported.
+
+Let exports overlap by a week or two. An entry exported before it was paid out has a blank `payout_id`, and only a later
+export that lists it again fills that in. Until then it is waiting, and so is a payout that may contain it.
 
 An import can be removed again, for example if the file was read with the wrong date pattern. Everything is then as if the
 file had never been sent. Records that other files also contain stay, with the decisions about them.
@@ -67,7 +71,8 @@ file had never been sent. Records that other files also contain stay, with the d
 If two candidates are equally good, nothing is guessed. The case goes to review as ambiguous. The same happens if a bare
 number or a shortened id points to one payout and the exact amount to another. A payment counts as missing only if the
 other side's files cover the days on which it should have arrived. Until then it is waiting. A file covers the dates
-from its first row to its last, and **Imports** lists the dates for which a file seems to be missing.
+from its first row to its last, and **Imports** lists the dates between files that none of them covers. If the processor's
+file has no `payout_id`, only the bank statement can show that entries were not paid out.
 
 **Review.** Each item shows both sides next to each other. You can link records by hand, accept a difference with a note,
 or reopen it. If both sides of an ambiguity add up to the same amount, you can settle them as a group. Decisions survive
@@ -117,7 +122,12 @@ There is no TLS and no limit on sign-in attempts. If others should reach it, put
 - A shortened reference is recognised if its start is kept, with at least six characters and a digit. Digits that read as a
   date within a year of the booking date are not taken for a reference.
 - The dates that a file covers are taken from its rows. If a statement has no line on its last days, those days count as not
-  covered yet.
+  covered yet. If a business day lies between two files, it is covered by neither, even if nothing happened on it.
+- Entries without a `payout_id` that match no bank line are taken to be in a reported payout if the payout report covers any
+  of the five business days after them. They are then left out of the balance, and the monthly report shows how many there
+  are. So if such a payout never arrives and is missing from the payout report too, nothing says so.
+- Without a payout report, a payout counts as sent on the day of its last entry. If your processor holds money for a few
+  days, add them to the days until a payout reaches the bank in Settings.
 - Months cannot be locked. A file that arrives late can change an earlier month's report.
 - Bank lines without an id are told apart by contents and count. If the same day is split over two files, and both hold an
   identical line, the second is taken for a repeat.
@@ -133,8 +143,9 @@ You need Java 21 and Docker. The tests start PostgreSQL in a container.
 ```
 
 They include property tests on 10,000 random ledgers, which check among other things that no record is counted twice and
-that totals are conserved. Another test plays random sequences of imports, decisions and removals against the database. After
-every step, reconciliation has to finish and every report has to tie out.
+that totals are conserved. Others export 4,000 random businesses without a fault in incomplete ways, and check that nothing
+is reported, and that a deposit is missed once it is taken away. Another test plays random sequences of imports, decisions
+and removals against the database. After every step, reconciliation has to finish and every report has to tie out.
 
 To run the application without Compose, start a PostgreSQL 17, set `DB_HOST`, `DB_PORT`, `DB_NAME`,
 `DB_USER` and `DB_PASSWORD` as needed, and run `./mvnw spring-boot:run`.
