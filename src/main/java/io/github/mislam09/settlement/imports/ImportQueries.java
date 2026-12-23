@@ -40,7 +40,7 @@ public class ImportQueries {
                              OffsetDateTime uploadedAt, String removedBy, OffsetDateTime removedAt, int removed) {
     }
 
-    /** @param gaps dates between the periods, for which a file seems to be missing */
+    /** @param gaps dates between the periods, which no file covers */
     public record CoveredDates(String source, List<DateRange> periods, List<DateRange> gaps) {
     }
 
