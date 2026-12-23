@@ -127,13 +127,13 @@ after one that is not counted.
 
 | Step | Rows | Seconds | Rows per second |
 | --- | ---: | ---: | ---: |
-| Import sales | 50,000 | 1.49 | 33,600 |
-| Import processor entries | 51,000 | 1.90 | 26,800 |
-| Import the sales again with one new row | 50,001 | 1.03 | 48,500 |
-| Reconcile everything | 101,730 | 2.20 | 46,200 |
-| Reconcile again without changes | 101,730 | 0.71 | 143,000 |
+| Import sales | 50,000 | 1.10 | 45,400 |
+| Import processor entries | 51,000 | 1.40 | 36,500 |
+| Import the sales again with one new row | 50,001 | 0.84 | 59,300 |
+| Reconcile everything | 101,730 | 1.75 | 58,000 |
+| Reconcile again without changes | 101,730 | 0.53 | 191,000 |
 
-With 300,000 sales, a single round took 9.5 s to import the sales and 10.1 s to reconcile 606,730 records, with a heap of
+With 300,000 sales, a single round took 6.1 s to import the sales and 13.9 s to reconcile 606,730 records. The heap was
 1 GB. Measured on 23 December 2026 on an Apple M6 with 12 cores and 32 GB, with PostgreSQL in a virtual machine and other
 work running at the same time:
 
