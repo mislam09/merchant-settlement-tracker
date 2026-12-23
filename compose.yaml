@@ -1,0 +1,36 @@
+services:
+  app:
+    build: .
+    environment:
+      DB_HOST: db
+      DB_PASSWORD: settlements
+      # Inside the container the server listens on all interfaces. The port below is published on this machine only.
+      SERVER_ADDRESS: 0.0.0.0
+      TRACKER_USER: ${TRACKER_USER:-owner}
+      TRACKER_PASSWORD: ${TRACKER_PASSWORD:-}
+    ports:
+      - "127.0.0.1:${TRACKER_PORT:-18100}:18100"
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 1g
+    restart: unless-stopped
+
+  # Not published, so only the app can reach it.
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: settlements
+      POSTGRES_USER: settlements
+      POSTGRES_PASSWORD: settlements
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U settlements"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  data:
