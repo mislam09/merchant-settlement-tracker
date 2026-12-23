@@ -1,0 +1,217 @@
+package io.github.mislam09.settlement.matching;
+
+import static io.github.mislam09.settlement.matching.Outcomes.assertMatched;
+import static io.github.mislam09.settlement.matching.Outcomes.groupOf;
+import static io.github.mislam09.settlement.matching.Outcomes.only;
+import static io.github.mislam09.settlement.matching.Outcomes.types;
+import static io.github.mislam09.settlement.matching.Outcomes.usd;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.github.mislam09.settlement.matching.Discrepancy.Effect;
+import io.github.mislam09.settlement.matching.MatchGroup.State;
+import java.time.LocalDate;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class SalesMatchingTest {
+
+    private final LedgerBuilder ledger = new LedgerBuilder();
+
+    /** One settled order on a later day, so that both sources cover the days the tests use. */
+    @BeforeEach
+    void coverBothSources() {
+        ledger.sale("later", "2026-12-20T12:00", "1.00");
+        ledger.charge("ch_later", "later", "2026-12-20T12:00", "1.00", "0", null);
+    }
+
+    private Outcome sales() {
+        return Outcomes.onLeg(ledger.reconcile(), Leg.SALES);
+    }
+
+    @Test
+    void matchesByOrderNumberDespitePunctuation() {
+        Sale sale = ledger.sale("#1001", "2026-12-01T10:00", "45.00");
+        Entry charge = ledger.charge("ch_1", "1001", "2026-12-03T10:00", "45.00", "1.61", null);
+        assertMatched(sales(), MatchRule.REFERENCE, sale.ref(), charge.ref());
+    }
+
+    @Test
+    void doesNotChooseBetweenOrderNumbersThatDifferOnlyInPunctuation() {
+        ledger.sale("A-1", "2026-12-01T10:00", "45.00");
+        ledger.sale("A1.", "2026-12-01T18:00", "45.00");
+        ledger.charge("ch_1", "a1", "2026-12-01T10:01", "45.00", "0", null);
+        assertThat(types(sales())).containsExactly(DiscrepancyType.SALE_NOT_CHARGED,
+                DiscrepancyType.SALE_NOT_CHARGED, DiscrepancyType.CHARGE_WITHOUT_SALE);
+    }
+
+    @Test
+    void matchesBySalesOwnNoteOfTheCharge() {
+        Sale sale = ledger.sale("1001", "2026-12-01T10:00", "45.00", "card", "ch_1");
+        Entry charge = ledger.charge("ch_1", null, "2026-12-01T10:00", "45.00", "0", null);
+        assertMatched(sales(), MatchRule.REFERENCE, sale.ref(), charge.ref());
+    }
+
+    @Test
+    void acceptsASaleSplitOverTwoCards() {
+        Sale sale = ledger.sale("1001", "2026-12-01T10:00", "100.00");
+        Entry first = ledger.charge("ch_1", "1001", "2026-12-01T10:00", "60.00", "0", null);
+        Entry second = ledger.charge("ch_2", "1001", "2026-12-01T10:01", "40.00", "0", null);
+        assertMatched(sales(), MatchRule.REFERENCE, sale.ref(), first.ref(), second.ref());
+    }
+
+    @Test
+    void reportsASaleThatWasNeverCharged() {
+        Sale sale = ledger.sale("1001", "2026-12-01T10:00", "45.00");
+        Discrepancy found = only(sales(), DiscrepancyType.SALE_NOT_CHARGED);
+        assertThat(found.expected()).isEqualTo(usd("45.00"));
+        assertThat(found.actual()).isNull();
+        assertThat(found.expectedRecords()).containsExactly(sale.ref());
+        assertThat(found.effects()).extracting(Effect::amount).containsExactly(usd("45.00"));
+    }
+
+    @Test
+    void waitsWhenTheProcessorFileDoesNotReachTheSaleYet() {
+        Sale sale = ledger.sale("1002", "2026-12-20T18:00", "45.00");
+        Outcome outcome = sales();
+        assertThat(outcome.discrepancies()).isEmpty();
+        assertThat(groupOf(outcome, sale.ref(), Leg.SALES).state()).isEqualTo(State.WAITING);
+    }
+
+    @Test
+    void leavesOutCashSales() {
+        Sale cash = ledger.sale("1001", "2026-12-01T10:00", "45.00", "Cash", null);
+        Outcome outcome = sales();
+        assertThat(outcome.discrepancies()).isEmpty();
+        assertThat(outcome.outOfScope()).containsExactly(cash.ref());
+    }
+
+    @Test
+    void reportsAPartialPayment() {
+        ledger.sale("1001", "2026-12-01T10:00", "45.00");
+        ledger.charge("ch_1", "1001", "2026-12-01T10:00", "40.00", "0", null);
+        Discrepancy found = only(sales(), DiscrepancyType.PARTIAL_PAYMENT);
+        assertThat(found.expected()).isEqualTo(usd("45.00"));
+        assertThat(found.actual()).isEqualTo(usd("40.00"));
+        assertThat(found.effects()).extracting(Effect::amount).containsExactly(usd("5.00"));
+    }
+
+    @Test
+    void tellsADuplicateChargeFromAnOvercharge() {
+        ledger.sale("1001", "2026-12-01T10:00", "45.00");
+        ledger.charge("ch_1", "1001", "2026-12-01T10:00", "45.00", "0", null);
+        ledger.charge("ch_2", "1001", "2026-12-01T10:02", "45.00", "0", null);
+        ledger.sale("1002", "2026-12-01T10:00", "100.00");
+        ledger.charge("ch_3", "1002", "2026-12-01T10:00", "60.00", "0", null);
+        ledger.charge("ch_4", "1002", "2026-12-01T10:02", "60.00", "0", null);
+        assertThat(types(sales())).containsExactly(DiscrepancyType.OVERCHARGED, DiscrepancyType.DUPLICATE_CHARGE);
+    }
+
+    @Test
+    void aRefundedDuplicateIsNoLongerAProblem() {
+        Sale sale = ledger.sale("1001", "2026-12-01T10:00", "45.00");
+        ledger.charge("ch_1", "1001", "2026-12-01T10:00", "45.00", "0", null);
+        ledger.charge("ch_2", "1001", "2026-12-01T10:02", "45.00", "0", null);
+        Entry refund = ledger.refund("re_1", "ch_2", "2026-12-02T09:00", "-45.00", null);
+        assertMatched(sales(), MatchRule.REFERENCE, sale.ref(), refund.ref());
+    }
+
+    @Test
+    void anOrdinaryReturnLeavesTheSaleSettled() {
+        Sale sale = ledger.sale("1001", "2026-12-01T10:00", "45.00");
+        ledger.charge("ch_1", "1001", "2026-12-01T10:00", "45.00", "0", null);
+        ledger.refund("re_1", "ch_1", "2026-12-05T09:00", "-45.00", null);
+        assertMatched(sales(), MatchRule.REFERENCE, sale.ref());
+    }
+
+    @Test
+    void reportsAPaymentThatWasBothRefundedAndChargedBack() {
+        ledger.sale("1001", "2026-12-01T10:00", "45.00");
+        ledger.charge("ch_1", "1001", "2026-12-01T10:00", "45.00", "0", null);
+        ledger.refund("re_1", "ch_1", "2026-12-05T09:00", "-45.00", null);
+        ledger.entry("cb_1", EntryType.CHARGEBACK, null, "ch_1", "2026-12-09T09:00", "-45.00", "15.00", null);
+        Discrepancy found = only(sales(), DiscrepancyType.OVER_REFUNDED);
+        assertThat(found.expected()).isEqualTo(usd("45.00"));
+        assertThat(found.actual()).isEqualTo(usd("90.00"));
+    }
+
+    @Test
+    void aWonDisputeCancelsTheChargeback() {
+        ledger.sale("1001", "2026-12-01T10:00", "45.00");
+        ledger.charge("ch_1", "1001", "2026-12-01T10:00", "45.00", "0", null);
+        ledger.refund("re_1", "ch_1", "2026-12-05T09:00", "-45.00", null);
+        ledger.entry("cb_1", EntryType.CHARGEBACK, null, "ch_1", "2026-12-09T09:00", "-45.00", "0", null);
+        ledger.entry("cr_1", EntryType.CHARGEBACK_REVERSAL, null, "ch_1", "2026-12-15T09:00", "45.00", "0", null);
+        assertThat(sales().discrepancies()).isEmpty();
+    }
+
+    @Test
+    void reportsARefundWithoutAKnownCharge() {
+        ledger.refund("re_1", "ch_unknown", "2026-12-05T09:00", "-45.00", null);
+        only(sales(), DiscrepancyType.RETURN_WITHOUT_CHARGE);
+    }
+
+    @Test
+    void doesNotCompareAmountsInDifferentCurrencies() {
+        Sale sale = ledger.in("EUR").sale("1001", "2026-12-01T10:00", "45.00");
+        Entry charge = ledger.in("USD").charge("ch_1", "1001", "2026-12-01T10:00", "45.00", "0", null);
+        Outcome outcome = sales();
+        Discrepancy found = only(outcome, DiscrepancyType.CURRENCY_MISMATCH);
+        assertThat(found.effects()).extracting(e -> e.amount().toString()).containsExactly("45.00 EUR", "-45.00 USD");
+        assertThat(groupOf(outcome, sale.ref(), Leg.SALES)).isNotEqualTo(groupOf(outcome, charge.ref(), Leg.SALES));
+    }
+
+    @Test
+    void matchesByAmountAndTimeWhenThereIsOneCandidate() {
+        Sale sale = ledger.sale("1001", "2026-12-01T10:00", "18.40");
+        Entry charge = ledger.charge("ch_1", null, "2026-12-01T10:14", "18.40", "0", null);
+        ledger.sale("1002", "2026-12-01T17:00", "18.40", "card", "ch_other");
+        ledger.charge("ch_other", null, "2026-12-01T17:00", "18.40", "0", null);
+        assertMatched(sales(), MatchRule.AMOUNT_IN_WINDOW, sale.ref(), charge.ref());
+    }
+
+    @Test
+    void doesNotGuessBetweenEquallyGoodCharges() {
+        Sale first = ledger.sale("1001", "2026-12-01T10:00", "4.50");
+        Sale second = ledger.sale("1002", "2026-12-01T10:05", "4.50");
+        Entry charge = ledger.charge("ch_1", null, "2026-12-01T10:04", "4.50", "0", null);
+        Discrepancy found = only(sales(), DiscrepancyType.AMBIGUOUS_CHARGE);
+        assertThat(found.expectedRecords()).containsExactly(first.ref(), second.ref());
+        assertThat(found.actualRecords()).containsExactly(charge.ref());
+        assertThat(found.expected()).isEqualTo(usd("9.00"));
+    }
+
+    @Test
+    void anAmountNeverOverrulesAReferenceThatPointsElsewhere() {
+        ledger.sale("1001", "2026-12-01T10:00", "18.40");
+        ledger.charge("ch_1", "9999", "2026-12-01T10:00", "18.40", "0", null);
+        assertThat(types(sales())).containsExactly(DiscrepancyType.SALE_NOT_CHARGED, DiscrepancyType.CHARGE_WITHOUT_SALE);
+    }
+
+    @Test
+    void reportsAnEntryWhoseNetDoesNotFollowFromItsParts() {
+        ledger.sale("1001", "2026-12-01T10:00", "45.00");
+        ledger.add(new Entry(900, "ch_1", EntryType.CHARGE, "1001", null, usd("45.00"), usd("1.61"), usd("43.93"),
+                LocalDate.parse("2026-12-01"), null, null));
+        Discrepancy found = only(sales(), DiscrepancyType.ENTRY_INCONSISTENT);
+        assertThat(found.expected()).isEqualTo(usd("43.39"));
+        assertThat(found.actual()).isEqualTo(usd("43.93"));
+    }
+
+    @Test
+    void aLinkByHandOutranksReferencesAndKeepsTheDifferenceVisible() {
+        Sale sale = ledger.sale("1001", "2026-12-01T10:00", "45.00");
+        Entry charge = ledger.charge("ch_1", "typo", "2026-12-01T10:00", "44.00", "0", null);
+        ledger.link(Leg.SALES, sale.ref(), charge.ref());
+        Outcome outcome = sales();
+        only(outcome, DiscrepancyType.PARTIAL_PAYMENT);
+        assertThat(groupOf(outcome, sale.ref(), Leg.SALES).rule()).isEqualTo(MatchRule.MANUAL);
+    }
+
+    @Test
+    void aSeparatedPairIsNotMatchedAgain() {
+        Sale sale = ledger.sale("1001", "2026-12-01T10:00", "45.00");
+        Entry charge = ledger.charge("ch_1", "1001", "2026-12-01T10:00", "45.00", "0", null);
+        ledger.separate(charge.ref(), sale.ref());
+        assertThat(types(sales())).containsExactly(DiscrepancyType.SALE_NOT_CHARGED, DiscrepancyType.CHARGE_WITHOUT_SALE);
+    }
+}

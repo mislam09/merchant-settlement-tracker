@@ -1,0 +1,280 @@
+package io.github.mislam09.settlement.matching;
+
+import static io.github.mislam09.settlement.matching.Outcomes.assertMatched;
+import static io.github.mislam09.settlement.matching.Outcomes.groupOf;
+import static io.github.mislam09.settlement.matching.Outcomes.only;
+import static io.github.mislam09.settlement.matching.Outcomes.types;
+import static io.github.mislam09.settlement.matching.Outcomes.usd;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.github.mislam09.settlement.matching.Discrepancy.Effect;
+import io.github.mislam09.settlement.matching.MatchGroup.State;
+import org.junit.jupiter.api.Test;
+
+/** December 2026: the 1st is a Tuesday, the 4th a Friday. */
+class SettlementMatchingTest {
+
+    private final LedgerBuilder ledger = new LedgerBuilder();
+
+    private Outcome settlement() {
+        return Outcomes.onLeg(ledger.reconcile(), Leg.SETTLEMENT);
+    }
+
+    @Test
+    void matchesAFullReferenceInsideBankText() {
+        Payout payout = ledger.payout("po_7Hq2LmXc91", "2026-12-01", "512.40", null);
+        BankLine line = ledger.bank("2026-12-03", "512.40", "EXAMPLEPAY DES:PAYOUT ID:PO-7HQ2LMXC91 INDN:CORNER SHOP", null);
+        assertMatched(settlement(), MatchRule.REFERENCE, payout.ref(), line.ref());
+    }
+
+    @Test
+    void theDepositIsTheBatchNetOfFeesRefundsAndChargebacks() {
+        ledger.charge("ch_1", "1", "2026-12-01T10:00", "100.00", "3.20", "po_7Hq2LmXc91");
+        ledger.charge("ch_2", "2", "2026-12-01T11:00", "50.00", "1.75", "po_7Hq2LmXc91");
+        ledger.refund("re_1", "ch_1", "2026-12-01T12:00", "-20.00", "po_7Hq2LmXc91");
+        ledger.entry("cb_1", EntryType.CHARGEBACK, null, "ch_2", "2026-12-01T12:00", "-50.00", "15.00", "po_7Hq2LmXc91");
+        Payout payout = ledger.payout("po_7Hq2LmXc91", null, null, null);
+        BankLine line = ledger.bank("2026-12-03", "60.05", "EXAMPLEPAY", null);
+        assertMatched(settlement(), MatchRule.AMOUNT_IN_WINDOW, payout.ref(), line.ref());
+    }
+
+    @Test
+    void usesAShortenedReferenceToChooseBetweenEqualAmounts() {
+        Payout first = ledger.payout("po_7Hq2LmXc91", "2026-12-01", "512.40", null);
+        Payout second = ledger.payout("po_9Kd4PwYt03", "2026-12-01", "512.40", null);
+        BankLine secondLine = ledger.bank("2026-12-02", "512.40", "EXAMPLEPAY PO9KD4PW", null);
+        BankLine firstLine = ledger.bank("2026-12-02", "512.40", "EXAMPLEPAY PO7HQ2LM", null);
+        Outcome outcome = settlement();
+        assertMatched(outcome, MatchRule.PARTIAL_REFERENCE, first.ref(), firstLine.ref());
+        assertMatched(outcome, MatchRule.PARTIAL_REFERENCE, second.ref(), secondLine.ref());
+    }
+
+    @Test
+    void doesNotGuessBetweenEqualDepositsWithoutReferences() {
+        ledger.payout("po_A00001", "2026-12-01", "500.00", null);
+        ledger.payout("po_B00002", "2026-12-02", "500.00", null);
+        ledger.bank("2026-12-03", "500.00", "EXAMPLEPAY", null);
+        ledger.bank("2026-12-04", "500.00", "EXAMPLEPAY", null);
+        Outcome outcome = settlement();
+        Discrepancy found = only(outcome, DiscrepancyType.AMBIGUOUS_DEPOSIT);
+        assertThat(found.expected()).isEqualTo(usd("1000.00"));
+        assertThat(found.actual()).isEqualTo(usd("1000.00"));
+        assertThat(found.expectedRecords()).hasSize(2);
+        assertThat(found.actualRecords()).hasSize(2);
+        assertThat(outcome.groups()).allMatch(g -> g.members().size() == 1);
+    }
+
+    @Test
+    void theWindowCountsBusinessDays() {
+        // Wednesday before Thanksgiving: the third business day is Tuesday 1 December.
+        Payout inTime = ledger.payout("po_A00001", "2026-11-25", "500.00", null);
+        BankLine line = ledger.bank("2026-12-01", "500.00", "EXAMPLEPAY", null);
+        assertMatched(settlement(), MatchRule.AMOUNT_IN_WINDOW, inTime.ref(), line.ref());
+
+        LedgerBuilder late = new LedgerBuilder();
+        late.payout("po_A00001", "2026-11-24", "500.00", null);
+        late.bank("2026-12-01", "500.00", "EXAMPLEPAY", null);
+        late.payout("po_later1", "2026-12-07", "9.00", null);
+        assertThat(types(late.reconcile())).contains(DiscrepancyType.UNEXPECTED_DEPOSIT);
+    }
+
+    @Test
+    void reportsAMissingDepositOnlyOnceTheStatementCoversTheDueDate() {
+        Payout payout = ledger.payout("po_A00001", "2026-12-01", "500.00", null);
+        ledger.statementRunsTo("2026-12-04");
+        Outcome early = settlement();
+        assertThat(early.discrepancies()).isEmpty();
+        assertThat(groupOf(early, payout.ref(), Leg.SETTLEMENT).state()).isEqualTo(State.WAITING);
+
+        ledger.statementRunsTo("2026-12-07");
+        Discrepancy found = only(settlement(), DiscrepancyType.MISSING_DEPOSIT);
+        assertThat(found.expected()).isEqualTo(usd("500.00"));
+        assertThat(found.effects()).extracting(Effect::amount).containsExactly(usd("500.00"));
+    }
+
+    @Test
+    void reportsAShortDepositWithBothAmounts() {
+        ledger.payout("po_7Hq2LmXc91", "2026-12-01", "500.00", null);
+        ledger.bank("2026-12-02", "475.00", "EXAMPLEPAY", "po_7Hq2LmXc91");
+        Discrepancy found = only(settlement(), DiscrepancyType.SHORT_DEPOSIT);
+        assertThat(found.expected()).isEqualTo(usd("500.00"));
+        assertThat(found.actual()).isEqualTo(usd("475.00"));
+        assertThat(found.effects()).extracting(Effect::amount).containsExactly(usd("25.00"));
+    }
+
+    @Test
+    void aShortenedReferenceWithAnotherAmountCountsOnlyIfItFitsOnePayout() {
+        Payout payout = ledger.payout("po_7Hq2LmXc91", "2026-12-01", "500.00", null);
+        BankLine line = ledger.bank("2026-12-02", "475.00", "EXAMPLEPAY PO7HQ2LM", null);
+        Outcome outcome = settlement();
+        only(outcome, DiscrepancyType.SHORT_DEPOSIT);
+        assertThat(groupOf(outcome, payout.ref(), Leg.SETTLEMENT)).isEqualTo(groupOf(outcome, line.ref(), Leg.SETTLEMENT));
+
+        ledger.payout("po_7Hq2LmZZ77", "2026-12-08", "80.00", null);
+        assertThat(types(settlement())).contains(DiscrepancyType.UNEXPECTED_DEPOSIT).doesNotContain(DiscrepancyType.SHORT_DEPOSIT);
+    }
+
+    @Test
+    void reportsADepositMadeTwice() {
+        ledger.payout("po_7Hq2LmXc91", "2026-12-01", "500.00", null);
+        ledger.bank("2026-12-02", "500.00", "EXAMPLEPAY", "po_7Hq2LmXc91");
+        ledger.bank("2026-12-03", "500.00", "EXAMPLEPAY", "po_7Hq2LmXc91");
+        Discrepancy found = only(settlement(), DiscrepancyType.DUPLICATE_DEPOSIT);
+        assertThat(found.actual()).isEqualTo(usd("1000.00"));
+        assertThat(found.effects()).extracting(Effect::amount).containsExactly(usd("-500.00"));
+    }
+
+    @Test
+    void aPayoutThatArrivesInTwoNamedPartsIsSettled() {
+        Payout payout = ledger.payout("po_7Hq2LmXc91", "2026-12-01", "500.00", null);
+        BankLine first = ledger.bank("2026-12-02", "300.00", "EXAMPLEPAY", "po_7Hq2LmXc91");
+        BankLine second = ledger.bank("2026-12-03", "200.00", "EXAMPLEPAY", "po_7Hq2LmXc91");
+        assertMatched(settlement(), MatchRule.REFERENCE, payout.ref(), first.ref(), second.ref());
+    }
+
+    @Test
+    void flagsALateDepositWithoutTreatingTheMoneyAsMissing() {
+        Payout payout = ledger.payout("po_7Hq2LmXc91", "2026-12-01", "500.00", null);
+        ledger.bank("2026-12-10", "500.00", "EXAMPLEPAY", "po_7Hq2LmXc91");
+        Outcome outcome = settlement();
+        assertThat(only(outcome, DiscrepancyType.DEPOSIT_TIMING).effects()).isEmpty();
+        assertThat(groupOf(outcome, payout.ref(), Leg.SETTLEMENT).state()).isEqualTo(State.MATCHED);
+    }
+
+    @Test
+    void findsTheOnlyPayoutsThatAddUpToOneDeposit() {
+        Payout friday = ledger.payout("po_A00001", "2026-12-04", "310.10", null);
+        Payout saturday = ledger.payout("po_B00002", "2026-12-05", "125.55", null);
+        Payout sunday = ledger.payout("po_C00003", "2026-12-06", "-20.00", null);
+        BankLine line = ledger.bank("2026-12-08", "415.65", "EXAMPLEPAY WEEKEND", null);
+        assertMatched(settlement(), MatchRule.COMBINATION, friday.ref(), saturday.ref(), sunday.ref(), line.ref());
+    }
+
+    @Test
+    void neverAcceptsOneOfSeveralCombinations() {
+        ledger.payout("po_A00001", "2026-12-04", "100.00", null);
+        ledger.payout("po_B00002", "2026-12-04", "100.00", null);
+        ledger.payout("po_C00003", "2026-12-04", "50.00", null);
+        ledger.bank("2026-12-07", "150.00", "EXAMPLEPAY", null);
+        Outcome outcome = settlement();
+        Discrepancy found = only(outcome, DiscrepancyType.AMBIGUOUS_DEPOSIT);
+        assertThat(found.expectedRecords()).hasSize(3);
+        assertThat(found.reason()).contains("2 different combinations");
+    }
+
+    @Test
+    void doesNotLetTwoDepositsClaimTheSamePayoutThroughCombinations() {
+        ledger.payout("po_A00001", "2026-12-04", "100.00", null);
+        ledger.payout("po_B00002", "2026-12-04", "50.00", null);
+        ledger.payout("po_C00003", "2026-12-04", "75.00", null);
+        ledger.bank("2026-12-07", "150.00", "EXAMPLEPAY", null);
+        ledger.bank("2026-12-07", "175.00", "EXAMPLEPAY", null);
+        only(settlement(), DiscrepancyType.AMBIGUOUS_DEPOSIT);
+    }
+
+    @Test
+    void saysSoWhenThereAreTooManyCandidatesToSearch() {
+        for (int i = 0; i <= SubsetSearch.MAX_CANDIDATES; i++) {
+            ledger.payout("po_X%05d".formatted(i), "2026-12-04", (100 + i * i) + ".00", null);
+        }
+        ledger.bank("2026-12-04", "201.00", "EXAMPLEPAY", null);
+        Discrepancy found = only(settlement(), DiscrepancyType.UNEXPECTED_DEPOSIT);
+        assertThat(found.reason()).contains("Combinations were not tried", "13 open payouts", "limit is 12");
+    }
+
+    @Test
+    void aReferencedPayoutInAnotherCurrencyIsNotAMatch() {
+        Payout payout = ledger.in("EUR").payout("po_7Hq2LmXc91", "2026-12-01", "500.00", null);
+        BankLine line = ledger.in("USD").bank("2026-12-02", "500.00", "EXAMPLEPAY", "po_7Hq2LmXc91");
+        Outcome outcome = settlement();
+        only(outcome, DiscrepancyType.CURRENCY_MISMATCH);
+        assertThat(groupOf(outcome, payout.ref(), Leg.SETTLEMENT)).isNotEqualTo(groupOf(outcome, line.ref(), Leg.SETTLEMENT));
+    }
+
+    @Test
+    void checksThePayoutAgainstItsEntriesSeparatelyFromTheDeposit() {
+        ledger.charge("ch_1", "1", "2026-12-01T10:00", "100.00", "3.00", "po_7Hq2LmXc91");
+        Payout payout = ledger.payout("po_7Hq2LmXc91", "2026-12-01", "90.00", null);
+        ledger.bank("2026-12-02", "85.00", "EXAMPLEPAY", "po_7Hq2LmXc91");
+        Outcome outcome = settlement();
+        assertThat(types(outcome)).containsExactly(DiscrepancyType.SHORT_DEPOSIT, DiscrepancyType.PAYOUT_COMPOSITION);
+        assertThat(groupOf(outcome, payout.ref(), Leg.SETTLEMENT).balance()).isEqualTo(usd("12.00"));
+        assertThat(outcome.discrepancies()).flatExtracting(Discrepancy::effects).extracting(Effect::amount)
+                .containsExactlyInAnyOrder(usd("5.00"), usd("7.00"));
+    }
+
+    @Test
+    void entriesWithoutAPayoutIdAreBatchedByDay() {
+        Entry first = ledger.charge("ch_1", "1", "2026-12-01T10:00", "100.00", "3.00", null);
+        Entry second = ledger.charge("ch_2", "2", "2026-12-01T15:00", "50.00", "1.50", null);
+        ledger.charge("ch_3", "3", "2026-12-02T15:00", "50.00", "1.50", null);
+        BankLine line = ledger.bank("2026-12-02", "145.50", "EXAMPLEPAY", null);
+        MatchGroup group = groupOf(settlement(), line.ref(), Leg.SETTLEMENT);
+        assertThat(group.members()).extracting(MatchGroup.Member::ref).containsExactly(first.ref(), second.ref(), line.ref());
+        assertThat(group.state()).isEqualTo(State.MATCHED);
+    }
+
+    @Test
+    void reportsEntriesTheProcessorHasHeldTooLong() {
+        ledger.charge("ch_1", "1", "2026-12-01T10:00", "100.00", "3.00", null);
+        ledger.charge("ch_2", "2", "2026-12-20T10:00", "10.00", "0", null);
+        Discrepancy found = only(settlement(), DiscrepancyType.NOT_PAID_OUT);
+        assertThat(found.expected()).isEqualTo(usd("97.00"));
+    }
+
+    @Test
+    void ignoresBankLinesThatAreNotFromTheProcessor() {
+        ledger.descriptors("ExamplePay");
+        ledger.payout("po_A00001", "2026-12-01", "500.00", null);
+        BankLine rent = ledger.bank("2026-12-02", "500.00", "RENT SUBLET UNIT B", null);
+        BankLine deposit = ledger.bank("2026-12-02", "500.00", "EXAMPLE PAY 00012", null);
+        Outcome outcome = settlement();
+        assertThat(outcome.outOfScope()).containsExactly(rent.ref());
+        assertThat(groupOf(outcome, deposit.ref(), Leg.SETTLEMENT).state()).isEqualTo(State.MATCHED);
+    }
+
+    @Test
+    void aBatchThatNetsToZeroNeedsNoDeposit() {
+        ledger.charge("ch_1", "1", "2026-12-01T10:00", "100.00", "0", "po_7Hq2LmXc91");
+        ledger.refund("re_1", "ch_1", "2026-12-01T12:00", "-100.00", "po_7Hq2LmXc91");
+        Payout payout = ledger.payout("po_7Hq2LmXc91", null, null, null);
+        ledger.statementRunsTo("2026-12-20");
+        assertMatched(settlement(), MatchRule.NOTHING_DUE, payout.ref());
+    }
+
+    @Test
+    void aNegativeBatchIsCollectedFromTheBankAccount() {
+        Payout payout = ledger.payout("po_7Hq2LmXc91", "2026-12-01", "-35.00", null);
+        BankLine line = ledger.bank("2026-12-02", "-35.00", "EXAMPLEPAY COLLECTION PO7HQ2LM", null);
+        assertMatched(settlement(), MatchRule.PARTIAL_REFERENCE, payout.ref(), line.ref());
+    }
+
+    @Test
+    void aLinkByHandResolvesAnAmbiguity() {
+        Payout first = ledger.payout("po_A00001", "2026-12-01", "500.00", null);
+        Payout second = ledger.payout("po_B00002", "2026-12-02", "500.00", null);
+        BankLine third = ledger.bank("2026-12-03", "500.00", "EXAMPLEPAY", null);
+        BankLine fourth = ledger.bank("2026-12-04", "500.00", "EXAMPLEPAY", null);
+        ledger.link(Leg.SETTLEMENT, first.ref(), third.ref());
+        Outcome outcome = settlement();
+        assertMatched(outcome, MatchRule.MANUAL, first.ref(), third.ref());
+        assertMatched(outcome, MatchRule.AMOUNT_IN_WINDOW, second.ref(), fourth.ref());
+    }
+
+    @Test
+    void entriesLinkedByHandFollowThePayoutIdTheyLaterReceive() {
+        Entry entry = ledger.charge("ch_1", "1", "2026-12-01T10:00", "100.00", "0", "po_7Hq2LmXc91");
+        Payout payout = ledger.payout("po_7Hq2LmXc91", null, null, null);
+        BankLine line = ledger.bank("2026-12-09", "100.00", "EXAMPLEPAY", null);
+        ledger.link(Leg.SETTLEMENT, entry.ref(), line.ref());
+        assertMatched(settlement(), MatchRule.MANUAL, payout.ref(), line.ref());
+    }
+
+    @Test
+    void aSharedDescriptorIsNotAReference() {
+        ledger.payout("po_A00001", "2026-12-01", "500.00", "EXAMPLEPAY 001");
+        ledger.payout("po_B00002", "2026-12-01", "300.00", "EXAMPLEPAY 001");
+        BankLine line = ledger.bank("2026-12-02", "300.00", "EXAMPLEPAY 001", null);
+        assertThat(groupOf(settlement(), line.ref(), Leg.SETTLEMENT).rule()).isEqualTo(MatchRule.AMOUNT_IN_WINDOW);
+    }
+}
