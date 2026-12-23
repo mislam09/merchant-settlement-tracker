@@ -28,6 +28,16 @@ class SettlementMatchingTest {
     }
 
     @Test
+    void recognisesACompleteReferenceWithoutDigitsButNotAnOrdinaryWord() {
+        ledger.payout("po_qWertzUiop", "2026-12-01", "512.40", null);
+        ledger.payout("WEEKLY", "2026-12-01", "99.00", null);
+        ledger.bank("2026-12-03", "500.00", "EXAMPLEPAY PO_QWERTZUIOP", null);
+        ledger.bank("2026-12-01", "80.00", "EXAMPLEPAY WEEKLY", null);
+        assertThat(types(settlement())).contains(DiscrepancyType.SHORT_DEPOSIT, DiscrepancyType.UNEXPECTED_DEPOSIT);
+        assertThat(settlement().groups()).filteredOn(g -> g.rule() == MatchRule.REFERENCE).hasSize(1);
+    }
+
+    @Test
     void theDepositIsTheBatchNetOfFeesRefundsAndChargebacks() {
         ledger.charge("ch_1", "1", "2026-12-01T10:00", "100.00", "3.20", "po_7Hq2LmXc91");
         ledger.charge("ch_2", "2", "2026-12-01T11:00", "50.00", "1.75", "po_7Hq2LmXc91");

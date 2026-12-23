@@ -188,7 +188,7 @@ final class SettlementMatcher {
                 .filter(deposit -> sets.contains(deposit.line().ref()))
                 .collect(Collectors.groupingBy(deposit -> sets.find(deposit.line().ref())));
         batches.forEach((root, members) -> settle(MatchRule.REFERENCE,
-                plural(deposits.get(root).size(), "bank line") + (deposits.get(root).size() == 1 ? " names " : " name ")
+                (deposits.get(root).size() == 1 ? "The bank line names " : deposits.get(root).size() + " bank lines name ")
                         + members.stream().map(Batch::describe).collect(Collectors.joining(" and ")) + ".",
                 null, members, deposits.get(root)));
         otherCurrency.forEach(this::reportOtherCurrency);
@@ -320,10 +320,10 @@ final class SettlementMatcher {
                     : DiscrepancyType.OVER_DEPOSIT;
             Money size = surplus.magnitude();
             String difference = switch (type) {
-                case SHORT_DEPOSIT -> " It is " + size + " short.";
+                case SHORT_DEPOSIT -> " The deposit is " + size + " short.";
                 case DUPLICATE_DEPOSIT -> " The payout of " + expected + " explains only part of the " + received
                         + ". The remaining " + size + " repeats a deposit.";
-                default -> " It is " + size + " more than expected.";
+                default -> " The deposit is " + size + " more than the payout.";
             };
             results.add(discrepancy(type, Leg.SETTLEMENT, key, reason + difference, expected, received, batchRefs, lineRefs,
                     List.of(new Effect(key, surplus.negated(), date)), date));
@@ -353,7 +353,7 @@ final class SettlementMatcher {
             LocalDate last = processorCovered.orElseThrow().last();
             boolean overdue = due.isBefore(last);
             state = overdue ? State.DISCREPANT : State.WAITING;
-            reason = plural(batch.entries().size(), "entry") + " of " + batch.date() + " had no payout "
+            reason = plural(batch.entries().size(), "processor entry") + " of " + batch.date() + " had no payout "
                     + (overdue ? rules.payoutDays() + " business days later. The processor records run to " + last + "."
                     : "when the processor records ended on " + last + ".");
             if (overdue) {
@@ -366,7 +366,7 @@ final class SettlementMatcher {
             DateRange bank = bankCovered.get(batch.currency());
             boolean overdue = bank != null && due.isBefore(bank.last());
             state = overdue ? State.DISCREPANT : State.WAITING;
-            reason = "Due at the bank by " + due + ". " + (bank == null
+            reason = "Payout " + batch.payout().payoutId() + " was due at the bank by " + due + ". " + (bank == null
                     ? "No " + batch.currency() + " bank statement has been imported yet."
                     : "The " + batch.currency() + " bank statement runs from " + bank.first() + " to " + bank.last()
                             + (overdue ? " and has no line for it." : "."));
@@ -387,7 +387,7 @@ final class SettlementMatcher {
         String reason;
         if (covered) {
             LocalDate first = processorCovered.get().first();
-            reason = (deposit.hits().isEmpty() ? "No open payout has this amount in the window."
+            reason = (deposit.hits().isEmpty() ? naming(line) + " names no payout, and no open payout of this amount fits the date."
                     : "Its reference fits a payout that is settled by another line, separated by hand or outside the window.")
                     + (line.date().isAfter(rules.calendar().plus(first, rules.settlementDays())) ? ""
                     : " It may settle a payout from before " + first + ", when the processor records start.")
@@ -400,6 +400,11 @@ final class SettlementMatcher {
                     .orElse("No processor records have been imported yet.");
         }
         results.add(single(deposit, covered ? State.DISCREPANT : State.WAITING, reason));
+    }
+
+    private static String naming(BankLine line) {
+        String text = line.description() != null ? line.description() : line.reference();
+        return text == null ? "The bank line" : "\"" + (text.length() > 60 ? text.substring(0, 60) + "..." : text) + "\"";
     }
 
     private void reportOtherCurrency(Deposit deposit, Batch batch) {
@@ -480,7 +485,7 @@ final class SettlementMatcher {
         for (Deposit deposit : deposits) {
             LocalDate arrived = deposit.line().date();
             if (arrived.isBefore(batch.date()) || arrived.isAfter(due)) {
-                String reason = "The payout is dated " + batch.date() + " and was due by " + due + ". The bank booked it on "
+                String reason = "Payout " + batch.payout().payoutId() + " is dated " + batch.date() + " and was due by " + due + ". The bank booked it on "
                         + arrived + (arrived.isAfter(due) ? ", which is late." : ", before the processor sent it.");
                 results.add(discrepancy(DiscrepancyType.DEPOSIT_TIMING, Leg.SETTLEMENT,
                         key + ":" + deposit.line().ref(), reason, batch.expectedDeposit(), deposit.amount(), batch.refs(),

@@ -150,7 +150,7 @@ final class SalesMatcher {
             charges.forEach(charge -> openCharges.remove(charge.id()));
             boolean byOrder = charges.stream().anyMatch(charge -> charge.orderRef() != null);
             String reason = byOrder
-                    ? plural(charges.size(), "charge") + (charges.size() == 1 ? " carries" : " carry") + " order " + sale.orderId() + "."
+                    ? (charges.size() == 1 ? "The charge carries" : charges.size() + " charges carry") + " order " + sale.orderId() + "."
                     : "The sale names charge " + charges.getFirst().entryId() + " as its payment.";
             orders.add(new Order(MatchRule.REFERENCE, reason, null, List.of(sale), charges));
         });
@@ -280,7 +280,7 @@ final class SalesMatcher {
             case PARTIAL_PAYMENT -> " The sale was " + sold + ", so " + size + " was never charged.";
             case DUPLICATE_CHARGE -> " The sale explains " + sold + " of the " + charged
                     + " charged. The remaining " + size + " repeats a charge and has not been refunded.";
-            case OVERCHARGED -> " That is " + size + " more than the sale of " + sold
+            case OVERCHARGED -> " The customer paid " + size + " more than the sale of " + sold
                     + ", and it has not been refunded.";
             default -> "";
         };

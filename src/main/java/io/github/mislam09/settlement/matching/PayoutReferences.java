@@ -18,7 +18,9 @@ import java.util.regex.Pattern;
 final class PayoutReferences {
 
     /** Shorter fragments turn up by chance in dates and store numbers. */
-    static final int MIN_FRAGMENT = 6;
+    private static final int MIN_FRAGMENT = 6;
+    /** Text without a digit may be an ordinary word, so it counts only if it is a long and complete reference. */
+    private static final int MIN_WITHOUT_DIGIT = 10;
     private static final int MAX_JOINED_WORDS = 4;
     private static final Pattern NOT_ALPHANUMERIC = Pattern.compile("[^\\p{L}\\p{N}]+");
     private static final Pattern HAS_DIGIT = Pattern.compile(".*\\d.*");
@@ -72,11 +74,13 @@ final class PayoutReferences {
             StringBuilder joined = new StringBuilder();
             for (int end = start; end < words.size() && end < start + MAX_JOINED_WORDS; end++) {
                 String fragment = joined.append(words.get(end)).toString();
-                if (fragment.length() < MIN_FRAGMENT || !HAS_DIGIT.matcher(fragment).matches()) {
-                    continue;
+                boolean hasDigit = HAS_DIGIT.matcher(fragment).matches();
+                if (fragment.length() >= (hasDigit ? MIN_FRAGMENT : MIN_WITHOUT_DIGIT)) {
+                    full.addAll(payoutsByKey.getOrDefault(fragment, Set.of()));
                 }
-                payoutsByKey.subMap(fragment, true, fragment + Character.MAX_VALUE, false)
-                        .forEach((key, ids) -> (key.equals(fragment) ? full : shortened).addAll(ids));
+                if (fragment.length() >= MIN_FRAGMENT && hasDigit) {
+                    payoutsByKey.subMap(fragment, false, fragment + Character.MAX_VALUE, false).values().forEach(shortened::addAll);
+                }
             }
         }
     }
