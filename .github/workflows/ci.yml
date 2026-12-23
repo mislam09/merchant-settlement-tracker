@@ -29,7 +29,8 @@ jobs:
         run: ./mvnw -B -ntp verify
       - name: Show failures
         if: failure()
-        run: grep -lE '(Failures|Errors): [1-9]' target/surefire-reports/*.txt | xargs -r head -c 20000
+        run: |
+          grep -lE '(Failures|Errors): [1-9]' target/surefire-reports/*.txt | xargs -r head -c 20000
 
   samples:
     runs-on: ubuntu-24.04
