@@ -45,6 +45,7 @@ class ImportController {
     @PostMapping("/imports")
     String upload(@RequestParam List<MultipartFile> files, @RequestParam(required = false) Long format, Principal user,
                   RedirectAttributes redirect) throws IOException {
+        List<String> accepted = new ArrayList<>();
         List<String> notices = new ArrayList<>();
         List<String> problems = new ArrayList<>();
         for (MultipartFile file : files) {
@@ -55,11 +56,17 @@ class ImportController {
             }
             try {
                 ImportService.Receipt receipt = service.accept(name, file.getBytes(), format, user.getName());
-                notices.add(receipt.repeated() ? name + " was already imported as number " + receipt.importId() + ". Nothing was changed."
-                        : name + " is being imported.");
+                if (receipt.repeated()) {
+                    notices.add(name + " was imported before, so nothing was changed.");
+                } else {
+                    accepted.add(name);
+                }
             } catch (IllegalArgumentException e) {
                 problems.add(e.getMessage());
             }
+        }
+        if (!accepted.isEmpty()) {
+            notices.addFirst(accepted.size() == 1 ? accepted.getFirst() + " is being imported." : accepted.size() + " files are being imported.");
         }
         if (!notices.isEmpty()) {
             redirect.addFlashAttribute("notice", String.join(" ", notices));

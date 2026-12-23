@@ -62,7 +62,7 @@ public class RecordQueries {
 
     /**
      * Unsettled records on one side of a leg that a person might link, nearest in amount first and then in
-     * time. Bank lines that were left out as unrelated are included, since that may have been wrong.
+     * time. Records that were left out come last, but they are included, since leaving them out may have been wrong.
      */
     List<RecordView> candidates(Leg leg, Side side, Money near, LocalDate date, Collection<RecordRef> except) {
         boolean owed = side == Side.EXPECTED;
@@ -76,7 +76,8 @@ public class RecordQueries {
         String where = "r.currency = ? and not (r.id = any(?)) and coalesce(g.state, 'WAITING') <> 'MATCHED'"
                 + " and g.manual_link_id is null and abs(" + dateColumn(kind) + " - ?::date) <= " + CANDIDATE_DAYS
                 + (kind == RecordKind.ENTRY ? " and r.type = 'CHARGE'" : "");
-        return select(kind, table(kind), where, " order by abs(" + amount + " - ?), abs(" + dateColumn(kind) + " - ?::date), r.id limit " + CANDIDATES,
+        String left = kind == RecordKind.SALE || kind == RecordKind.BANK_LINE ? "r.in_scope desc, " : "";
+        return select(kind, table(kind), where, " order by " + left + "abs(" + amount + " - ?), abs(" + dateColumn(kind) + " - ?::date), r.id limit " + CANDIDATES,
                 settings.get().businessZone(), near.currency(), excluded, date, near.minor(), date);
     }
 
@@ -113,6 +114,9 @@ public class RecordQueries {
             case SALE -> {
                 add(facts, "Tender", rs.getString("tender"));
                 add(facts, "Names charge", rs.getString("payment_ref"));
+                if (!rs.getBoolean("in_scope")) {
+                    add(facts, "Note", "Left out because of its tender");
+                }
                 yield view(kind, rs, null, "Sale", id, time(rs, "sold_at", zone), money(rs, "amount_minor"), facts);
             }
             case ENTRY -> {

@@ -7,15 +7,10 @@ spring:
     password: ${DB_PASSWORD:settlements}
     hikari:
       maximum-pool-size: 10
-  threads:
-    virtual:
-      enabled: false
   servlet:
     multipart:
       max-file-size: 25MB
       max-request-size: 26MB
-  thymeleaf:
-    cache: true
   web:
     resources:
       cache:
@@ -24,9 +19,6 @@ spring:
 server:
   address: ${SERVER_ADDRESS:127.0.0.1}
   port: ${SERVER_PORT:18100}
-  error:
-    whitelabel:
-      enabled: false
   servlet:
     session:
       timeout: 8h

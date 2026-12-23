@@ -155,7 +155,7 @@ public class ReviewQueries {
                             join match_groups g on g.id = m.group_id
                         where r.discrepancy_id = ? and g.leg = ? and g.manual_link_id is not null limit 1""")
                 .params(item.id(), item.leg().name()).query(Long.class).optional().orElse(null);
-        boolean canLink = ReviewService.canLink(item.type()) && !item.status().equals("RESOLVED") && handLinked == null;
+        boolean canLink = ReviewService.canLink(item.type()) && item.status().equals("OPEN") && handLinked == null;
         List<RecordView> otherExpected = List.of();
         List<RecordView> otherActual = List.of();
         List<RecordRef> linkable = List.of();
