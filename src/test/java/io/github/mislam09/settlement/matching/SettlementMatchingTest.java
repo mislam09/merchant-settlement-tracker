@@ -296,6 +296,22 @@ class SettlementMatchingTest {
                 .containsExactly(DiscrepancyType.PAYOUT_COMPOSITION, DiscrepancyType.NOT_PAID_OUT);
     }
 
+    /** Without a payout report, the amount of a payout is only the sum of the entries that name it. */
+    @Test
+    void aPayoutKnownFromAPartOfItsEntriesIsNotOverpaid() {
+        ledger.charge("ch_1", "1", "2026-11-30T10:00", "70.00", "0", null);
+        ledger.charge("ch_2", "2", "2026-12-01T10:00", "30.00", "0", "po_7Hq2LmXc91");
+        Payout payout = ledger.payout("po_7Hq2LmXc91", null, null, null);
+        BankLine line = ledger.bank("2026-12-02", "100.00", "EXAMPLEPAY PO_7HQ2LMXC91", null);
+        ledger.covered(RecordKind.ENTRY, "2026-11-01", "2026-11-30");
+        ledger.covered(RecordKind.ENTRY, "2026-12-01", "2026-12-31");
+        assertThat(settlement().discrepancies()).isEmpty();
+        assertThat(groupOf(settlement(), payout.ref(), Leg.SETTLEMENT).state()).isEqualTo(State.WAITING);
+
+        ledger.link(Leg.SETTLEMENT, payout.ref(), line.ref());
+        assertThat(types(settlement())).as("a person who links them is told of the difference").containsExactly(DiscrepancyType.OVER_DEPOSIT);
+    }
+
     @Test
     void aFileWithoutPayoutIdsDoesNotShowThatAnEntryIsUnpaid() {
         Entry late = ledger.charge("ch_1", "1", "2026-11-30T10:00", "70.00", "0", null);

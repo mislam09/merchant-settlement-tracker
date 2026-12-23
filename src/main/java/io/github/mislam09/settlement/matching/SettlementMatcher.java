@@ -194,7 +194,10 @@ final class SettlementMatcher {
         return ledger.coverage().payoutIdsListedUntil(day.date()).orElse(day.date());
     }
 
-    /** Whether entries of an open day may belong to this payout, so that its entries do not have to add up yet. */
+    /**
+     * Whether entries of an open day may belong to this payout, so that its entries do not have to add up yet. If a file
+     * with payout ids names this payout and leaves other entries blank, those are not in it.
+     */
     private boolean mayLackEntries(Batch batch) {
         DateRange sent = new DateRange(batch.date(), batch.payout().date() != null ? batch.date() : lastPayoutDay(batch));
         return openDays.stream().anyMatch(open -> open.day().currency().equals(batch.currency()) && open.payoutDates().overlaps(sent)
@@ -476,7 +479,7 @@ final class SettlementMatcher {
 
         Money surplus = received.minus(expected);
         Optional<String> openQuestion = Optional.empty();
-        if (surplus.minor() != 0 && batches.size() == 1 && isPartialSum(batches.getFirst())) {
+        if (surplus.minor() != 0 && rule != MatchRule.MANUAL && batches.size() == 1 && isPartialSum(batches.getFirst())) {
             openQuestion = Optional.of(" The bank received " + received + " and the entries of the payout net to " + expected + "." + NEWER_EXPORT);
         } else if (surplus.minor() != 0) {
             boolean smaller = Math.abs(received.minor()) < Math.abs(expected.minor())
@@ -554,7 +557,8 @@ final class SettlementMatcher {
                         reason + notes.getOrDefault(batch, ""), expected, null, batch.refs(), List.of(),
                         List.of(new Effect(batch.key(), expected, date)), date));
             }
-        } else if (isPartialSum(batch) && openDeposits.values().stream().anyMatch(deposit -> plausiblePart(batch, deposit) && deposit.mayBelongTo(batch))) {
+        } else if (isPartialSum(batch) && openDeposits.values().stream()
+                .anyMatch(deposit -> plausiblePart(batch, deposit) && deposit.mayBelongTo(batch))) {
             state = State.WAITING;
             reason = "The entries of payout " + batch.payout().payoutId() + " net to " + expected + ". No bank line has that amount, but one without a "
                     + "match may be this payout with further entries." + NEWER_EXPORT;
