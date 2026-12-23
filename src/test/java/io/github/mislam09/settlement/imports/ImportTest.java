@@ -209,6 +209,16 @@ class ImportTest extends IntegrationTest {
     }
 
     @Test
+    void severalRowsMayCompleteOneRecordInTurn() {
+        importFile("p.csv", "entry_id,type,created_at,gross,currency,payout_id\nch_1,charge,2026-12-01,50.00,USD,po_1\n");
+        ImportView done = importFile("o.csv", "payout_id,initiated_on,amount,currency,bank_reference\npo_1,2026-12-02,50.00,USD,\n"
+                + "po_1,2026-12-02,50.00,USD,TRACE0001\npo_1,2026-12-02,50.00,USD,TRACE0002\n");
+        assertThat(jdbc.queryForObject("select bank_ref from payouts", String.class)).isEqualTo("TRACE0001");
+        assertThat(done.completed()).isEqualTo(2);
+        assertThat(done.conflicting()).isEqualTo(1);
+    }
+
+    @Test
     void readsNegativeFeesAsCostsIfEveryChargeHasThem() {
         importFile("p.csv", """
                 entry_id,type,created_at,gross,fee,currency

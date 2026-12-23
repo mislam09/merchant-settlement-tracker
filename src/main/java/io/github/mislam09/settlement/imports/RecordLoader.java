@@ -106,15 +106,24 @@ class RecordLoader {
                 + "where t.external_id = s.external_id and (t.import_id <> ? or t.line_no <> s.line_no)", importId, importId);
     }
 
-    /** The first row of the file that completes a record wins. A later one that says something else is a conflict. */
+    /**
+     * The first row of the file that completes a record wins. Later ones may fill what is still blank, and are a
+     * conflict if they say something else. So the result is the same as if the first row had come in a file of its own.
+     */
     private int fillBlanks(RecordTable table) {
-        jdbc.update("update " + table.tableName() + " t set "
-                + each(table, ", ", c -> c.name() + " = coalesce(t." + c.name() + ", s." + c.name() + ")")
-                + " from (select distinct on (external_id) * from staged where outcome = 'COMPLETED' order by external_id, line_no) s "
-                + "where s.external_id = t.external_id");
-        jdbc.update("update staged s set outcome = 'CONFLICT' from " + table.tableName() + " t where t.external_id = s.external_id "
-                + "and s.outcome = 'COMPLETED' and (" + each(table, " or ", c -> "s." + c.name() + " <> t." + c.name()) + ")");
-        return jdbc.queryForObject("select count(*) from staged where outcome = 'COMPLETED'", Integer.class);
+        int completed = 0;
+        int filled;
+        do {
+            filled = jdbc.update("with next as (select distinct on (external_id) * from staged where outcome = 'COMPLETED' order by external_id, line_no), "
+                    + "applied as (update " + table.tableName() + " t set "
+                    + each(table, ", ", c -> c.name() + " = coalesce(t." + c.name() + ", s." + c.name() + ")")
+                    + " from next s where s.external_id = t.external_id) "
+                    + "update staged s set outcome = 'APPLIED' from next where next.line_no = s.line_no");
+            completed += filled;
+            jdbc.update("update staged s set outcome = 'CONFLICT' from " + table.tableName() + " t where t.external_id = s.external_id "
+                    + "and s.outcome = 'COMPLETED' and (" + each(table, " or ", c -> "s." + c.name() + " <> t." + c.name()) + ")");
+        } while (filled > 0);
+        return completed;
     }
 
     private int recordConflicts(long importId, RecordTable table, List<Note> notes) {
