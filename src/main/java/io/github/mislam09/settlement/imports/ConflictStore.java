@@ -73,7 +73,7 @@ public class ConflictStore {
         String changes = changed.stream().map(c -> c.label() + " was " + text(c, recorded) + " and is now " + text(c, incoming))
                 .collect(Collectors.joining("; "));
         Column amount = changed.stream().filter(Column::isMoney).findFirst().orElse(null);
-        String dateColumn = table.columns().stream().filter(c -> c.type().equals("date")).findFirst().orElseThrow().name();
+        String dateColumn = table.first("date").orElseThrow();
         JsonNode date = recorded.get(dateColumn).isNull() ? incoming.get(dateColumn) : recorded.get(dateColumn);
         return new RecordConflict(rs.getLong("id"), new RecordRef(table.recordKind(), rs.getLong("record_id")), rs.getString("external_id"),
                 rs.getString("filename"), rs.getInt("line_no"), changes,

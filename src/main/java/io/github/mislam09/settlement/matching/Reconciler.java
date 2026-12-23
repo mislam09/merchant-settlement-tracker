@@ -30,7 +30,7 @@ public final class Reconciler {
                 ledger.payouts().stream().sorted(Comparator.comparingLong(Payout::id)).toList(),
                 ledger.bankLines().stream().sorted(Comparator.comparingLong(BankLine::id)).toList(),
                 ledger.links().stream().sorted(Comparator.comparingLong(ManualLink::id)).toList(),
-                ledger.separations(), ledger.conflicts(), ledger.rules());
+                ledger.separations(), ledger.conflicts(), ledger.coverage(), ledger.rules());
     }
 
     private static Discrepancy describe(RecordConflict conflict) {

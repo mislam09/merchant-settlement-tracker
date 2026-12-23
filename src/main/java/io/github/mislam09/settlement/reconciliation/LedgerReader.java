@@ -1,6 +1,7 @@
 package io.github.mislam09.settlement.reconciliation;
 
 import io.github.mislam09.settlement.imports.ConflictStore;
+import io.github.mislam09.settlement.imports.CoverageStore;
 import io.github.mislam09.settlement.matching.BankLine;
 import io.github.mislam09.settlement.matching.Entry;
 import io.github.mislam09.settlement.matching.EntryType;
@@ -34,16 +35,18 @@ class LedgerReader {
     private final JdbcClient jdbc;
     private final SettingsStore settings;
     private final ConflictStore conflicts;
+    private final CoverageStore coverage;
 
-    LedgerReader(JdbcClient jdbc, SettingsStore settings, ConflictStore conflicts) {
+    LedgerReader(JdbcClient jdbc, SettingsStore settings, ConflictStore conflicts, CoverageStore coverage) {
         this.jdbc = jdbc;
         this.settings = settings;
         this.conflicts = conflicts;
+        this.coverage = coverage;
     }
 
     Ledger read() {
         return new Ledger(sales(), entries(), payouts(), bankLines(), links(), new HashSet<>(separations()),
-                conflicts.withRecordedVersionInUse(), settings.get().toRules());
+                conflicts.withRecordedVersionInUse(), coverage.read(), settings.get().toRules());
     }
 
     private List<Sale> sales() {

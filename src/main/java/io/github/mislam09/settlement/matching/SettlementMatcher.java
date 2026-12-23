@@ -62,8 +62,9 @@ final class SettlementMatcher {
     private final Map<Long, Deposit> openDeposits = new LinkedHashMap<>();
     private final Map<Object, String> notes = new HashMap<>();
     private final Map<LocalDate, LocalDate> lastExpectedDays = new HashMap<>();
-    private final Optional<DateRange> processorCovered;
-    private final Map<String, DateRange> bankCovered = new HashMap<>();
+    private final Periods processorCovered;
+    private final Periods entriesCovered;
+    private final Map<String, Periods> bankCovered = new HashMap<>();
 
     SettlementMatcher(Ledger ledger, Results results) {
         this.ledger = ledger;
@@ -71,11 +72,8 @@ final class SettlementMatcher {
         this.results = results;
         this.payouts = withoutBareNames(ledger);
         buildBatches();
-        this.processorCovered = DateRange.of(Stream.concat(ledger.entries().stream().map(Entry::date),
-                openBatches.stream().map(Batch::date)));
-        ledger.bankLines().stream().collect(Collectors.groupingBy(line -> line.amount().currency()))
-                .forEach((currency, lines) -> bankCovered.put(currency,
-                        DateRange.of(lines.stream().map(BankLine::date)).orElseThrow()));
+        this.processorCovered = ledger.coverage().ofProcessor(rules.calendar());
+        this.entriesCovered = ledger.coverage().of(RecordKind.ENTRY, rules.calendar());
     }
 
     void run() {
@@ -371,27 +369,29 @@ final class SettlementMatcher {
             reason = "The batch nets to zero, so there is nothing to deposit.";
         } else if (batch.payout() == null) {
             LocalDate due = rules.calendar().plus(batch.date(), rules.payoutDays());
-            LocalDate last = processorCovered.orElseThrow().last();
-            boolean overdue = due.isBefore(last);
-            state = overdue ? State.DISCREPANT : State.WAITING;
+            Optional<DateRange> covered = processorCovered.beyond(batch.date(), due);
+            state = covered.isPresent() ? State.DISCREPANT : State.WAITING;
             reason = plural(batch.entries().size(), "processor entry") + " of " + batch.date() + " had no payout "
-                    + (overdue ? rules.payoutDays() + " business days later. The processor records run to " + last + "."
-                    : "when the processor records ended on " + last + ".");
-            if (overdue) {
+                    + covered.map(range -> rules.payoutDays() + " business days later. The processor records run to " + range.last() + ".")
+                    .orElseGet(() -> "in the imported processor records, which cover " + processorCovered + ". A payout is due by " + due + ".");
+            if (covered.isPresent()) {
                 results.add(discrepancy(DiscrepancyType.NOT_PAID_OUT, Leg.SETTLEMENT, batch.key(),
                         reason + notes.getOrDefault(batch, ""), expected, null, batch.refs(), List.of(),
                         List.of(new Effect(batch.key(), expected, date)), date));
             }
         } else {
             LocalDate due = lastExpectedDay(batch);
-            DateRange bank = bankCovered.get(batch.currency());
-            boolean overdue = bank != null && due.isBefore(bank.last());
-            state = overdue ? State.DISCREPANT : State.WAITING;
-            reason = "Payout " + batch.payout().payoutId() + " was due at the bank by " + due + ". " + (bank == null
-                    ? "No " + batch.currency() + " bank statement has been imported yet."
-                    : "The " + batch.currency() + " bank statement runs from " + bank.first() + " to " + bank.last()
-                            + (overdue ? " and has no line for it." : "."));
-            if (overdue) {
+            Periods bank = bankCovered.computeIfAbsent(batch.currency(),
+                    currency -> ledger.coverage().ofBank(currency, rules.calendar()));
+            Optional<DateRange> covered = bank.beyond(due, due);
+            state = covered.isPresent() ? State.DISCREPANT : State.WAITING;
+            String statement = "The imported " + batch.currency() + " bank statement covers ";
+            reason = "Payout " + batch.payout().payoutId() + " was due at the bank by " + due + ". "
+                    + (bank.isEmpty() ? "No " + batch.currency() + " bank statement has been imported yet."
+                    : covered.map(range -> statement + range + " and has no line for it." + (rules.calendar().plus(batch.date(), 1)
+                            .isBefore(range.first()) ? " It may have arrived before " + range.first() + ", when the statement starts." : ""))
+                            .orElseGet(() -> statement + bank + ", which leaves " + due + " open."));
+            if (covered.isPresent()) {
                 results.add(discrepancy(DiscrepancyType.MISSING_DEPOSIT, Leg.SETTLEMENT, batch.key(),
                         reason + notes.getOrDefault(batch, ""), expected, null, batch.refs(), List.of(),
                         List.of(new Effect(batch.key(), expected, date)), date));
@@ -404,10 +404,10 @@ final class SettlementMatcher {
 
     private void judgeUnmatched(Deposit deposit) {
         BankLine line = deposit.line();
-        boolean covered = processorCovered.isPresent() && !line.date().isAfter(processorCovered.get().last());
+        Optional<DateRange> covered = processorCovered.around(line.date());
         String reason;
-        if (covered) {
-            LocalDate first = processorCovered.get().first();
+        if (covered.isPresent()) {
+            LocalDate first = covered.get().first();
             reason = (deposit.hits().isEmpty() ? naming(line) + " names no payout, and no open payout of this amount fits the date."
                     : "Its reference fits a payout that is settled by another line, separated by hand or outside the window.")
                     + (line.date().isAfter(rules.calendar().plus(first, rules.settlementDays())) ? ""
@@ -417,10 +417,10 @@ final class SettlementMatcher {
                     line.amount(), List.of(), List.of(line.ref()),
                     List.of(new Effect(groupKey(deposit), line.amount().negated(), line.date())), line.date()));
         } else {
-            reason = processorCovered.map(range -> "The processor records end on " + range.last() + ".")
-                    .orElse("No processor records have been imported yet.");
+            reason = processorCovered.isEmpty() ? "No processor records have been imported yet."
+                    : "The imported processor records cover " + processorCovered + ", which leaves " + line.date() + " open.";
         }
-        results.add(single(deposit, covered ? State.DISCREPANT : State.WAITING, reason));
+        results.add(single(deposit, covered.isPresent() ? State.DISCREPANT : State.WAITING, reason));
     }
 
     private static String naming(BankLine line) {
@@ -482,8 +482,7 @@ final class SettlementMatcher {
         Payout payout = batch.payout();
         Money stated = payout.amount();
         if (batch.entries().isEmpty()) {
-            boolean entriesExpected = ledger.entries().stream().anyMatch(e -> !e.date().isAfter(batch.date()));
-            if (entriesExpected) {
+            if (entriesCovered.around(batch.date()).isPresent()) {
                 results.add(discrepancy(DiscrepancyType.PAYOUT_COMPOSITION, Leg.SETTLEMENT, batch.key(),
                         "The processor paid out " + stated + ", but no entry carries this payout id, so its make-up cannot be checked.",
                         null, stated, List.of(), List.of(payout.ref()), List.of(), date));

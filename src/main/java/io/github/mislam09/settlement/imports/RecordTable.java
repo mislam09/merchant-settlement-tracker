@@ -2,6 +2,7 @@ package io.github.mislam09.settlement.imports;
 
 import io.github.mislam09.settlement.matching.RecordKind;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * The columns an import can fill. The loader, the comparison with recorded rows and the wording of a
@@ -62,5 +63,10 @@ enum RecordTable {
 
     List<Column> columns() {
         return columns;
+    }
+
+    /** The name of the first column of this type. */
+    Optional<String> first(String type) {
+        return columns.stream().filter(column -> column.type().equals(type)).map(Column::name).findFirst();
     }
 }

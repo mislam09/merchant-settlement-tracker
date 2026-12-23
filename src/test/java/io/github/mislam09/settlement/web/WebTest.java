@@ -128,7 +128,7 @@ class WebTest extends IntegrationTest {
         web.perform(get("/review").with(PAT)).andExpect(content().string(containsString("Everything is explained")));
         web.perform(get("/review?status=ACCEPTED").with(PAT)).andExpect(content().string(containsString("Deposit smaller than the payout")));
         web.perform(get("/review/" + shortfall).with(PAT)).andExpect(content().string(containsString("Wire fee")));
-        web.perform(get("/reports/2026-12/USD").with(PAT)).andExpect(content().string(not(containsString("Does not tie out"))));
+        web.perform(get("/reports/2026-12/USD").with(PAT)).andExpect(content().string(not(containsString("Out of balance by"))));
     }
 
     @Test

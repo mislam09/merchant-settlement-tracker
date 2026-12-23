@@ -212,8 +212,8 @@ public class ReportService {
         long waiting = rests.stream().filter(rest -> rest.state().equals("WAITING")).mapToLong(Rest::timing).sum();
         addUnlessZero(lines, leg == Leg.SETTLEMENT ? "Paid out or received after the month ended" : "Charged after the month ended",
                 settledLater, currency);
-        addUnlessZero(lines, leg == Leg.SETTLEMENT ? "Not yet due, or later than the imported bank statement"
-                : "Later than the imported records of the other side", waiting, currency);
+        addUnlessZero(lines, leg == Leg.SETTLEMENT ? "Not yet due, or not covered by the files of the other side"
+                : "Not covered by the files of the other side", waiting, currency);
         jdbc.sql("""
                         select d.type, sum(e.amount_minor) as amount from discrepancy_effects e join discrepancies d on d.id = e.discrepancy_id
                         where d.status = 'OPEN' and e.leg = :leg and e.currency = :currency and e.effective_on < :to

@@ -37,6 +37,7 @@ class RecordLoader {
     /** @param notes receives one note for each row that conflicts or repeats an earlier row of the file */
     Counts load(long importId, RecordTable table, List<ParsedRow> rows, List<Note> notes) {
         stage(table, rows);
+        recordCoverage(importId, table);
         int added = insertNew(importId, table);
         classifyOthers(importId, table);
         int completed = fillBlanks(table);
@@ -54,6 +55,22 @@ class RecordLoader {
         bulk.copy("staged", "line_no, external_id, " + each(table, ", ", Column::name),
                 rows.stream().map(row -> Stream.concat(Stream.of(row.line()), row.values().stream()).toList()));
         jdbc.execute("analyze staged");
+    }
+
+    /** A row that is known already still shows that the file covers its date. A file covers its dates for each currency in it. */
+    private void recordCoverage(long importId, RecordTable table) {
+        String date = table.first("date").orElseThrow();
+        String first = "null";
+        String last = "null";
+        if (table.first("timestamptz").isPresent()) {
+            String time = table.first("timestamptz").get();
+            first = "case when count(*) = count(" + time + ") then min(" + time + ") end";
+            last = first.replace("min(", "max(");
+        }
+        jdbc.update("insert into import_coverage (import_id, currency, first_on, last_on, first_at, last_at) "
+                + "select ?, currency, first_on, last_on, first_at::timestamptz, last_at::timestamptz from (select distinct currency from staged) c, "
+                + "(select min(" + date + ") as first_on, max(" + date + ") as last_on, " + first + " as first_at, " + last + " as last_at from staged) whole",
+                importId);
     }
 
     /** Of several rows with one id, the first counts. The order by id keeps two imports from deadlocking. */

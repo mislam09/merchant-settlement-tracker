@@ -65,15 +65,15 @@ final class SalesMatcher {
     private final Map<Long, Sale> openSales = new LinkedHashMap<>();
     private final Map<Long, Entry> openCharges = new LinkedHashMap<>();
     private final List<Order> orders = new ArrayList<>();
-    private final Optional<DateRange> salesCovered;
-    private final Optional<DateRange> processorCovered;
+    private final Periods salesCovered;
+    private final Periods processorCovered;
 
     SalesMatcher(Ledger ledger, Results results) {
         this.ledger = ledger;
         this.rules = ledger.rules();
         this.results = results;
-        this.salesCovered = DateRange.of(ledger.sales().stream().map(Sale::date));
-        this.processorCovered = DateRange.of(ledger.entries().stream().map(Entry::date));
+        this.salesCovered = ledger.coverage().of(RecordKind.SALE, rules.calendar());
+        this.processorCovered = ledger.coverage().of(RecordKind.ENTRY, rules.calendar());
         ledger.sales().forEach(sale -> openSales.put(sale.id(), sale));
         ledger.entries().stream().filter(e -> e.type() == EntryType.CHARGE)
                 .forEach(charge -> openCharges.put(charge.id(), charge));
@@ -304,10 +304,10 @@ final class SalesMatcher {
         if (surplus.minor() == 0) {
             state = State.MATCHED;
             reason += corrected ? " The amount charged beyond the sale went back to the customer." : "";
-        } else if (order.sales().isEmpty() && !coveredBySales(date)) {
+        } else if (order.sales().isEmpty() && salesCovered.beyond(order.charges().getFirst().date(), order.charges().getFirst().date()).isEmpty()) {
             state = State.WAITING;
-            reason = salesCovered.map(range -> "The sales records end on " + range.last() + ".")
-                    .orElse("No sales have been imported yet.");
+            reason = salesCovered.isEmpty() ? "No sales have been imported yet."
+                    : "The imported sales cover " + salesCovered + ", which leaves " + order.charges().getFirst().date() + " open.";
         } else {
             state = State.DISCREPANT;
             DiscrepancyType type = order.sales().isEmpty() ? DiscrepancyType.CHARGE_WITHOUT_SALE
@@ -338,26 +338,22 @@ final class SalesMatcher {
     }
 
     private String unmatchedReason(Entry charge) {
-        String why = charge.orderRef() == null
+        return charge.orderRef() == null
                 ? "Charge " + charge.entryId() + " carries no order number, and no single sale has this amount at this time."
                 : "Charge " + charge.entryId() + " names order " + charge.orderRef() + ", which is missing from the sales records or already settled by another charge.";
-        return why + salesCovered.filter(range -> charge.date().isBefore(range.first()))
-                .map(range -> " The sales records start later, on " + range.first() + ".").orElse("");
     }
 
     private void judgeUnmatchedSale(Sale sale) {
-        boolean covered = processorCovered.isPresent() && sale.date().isBefore(processorCovered.get().last());
+        boolean covered = processorCovered.beyond(sale.date(), sale.date()).isPresent();
         String reason;
         if (covered) {
-            reason = "No charge carries order " + sale.orderId() + ", and no unreferenced charge has this amount at this time."
-                    + processorCovered.filter(range -> sale.date().isBefore(range.first()))
-                    .map(range -> " The processor records start later, on " + range.first() + ".").orElse("");
+            reason = "No charge carries order " + sale.orderId() + ", and no unreferenced charge has this amount at this time.";
             results.add(discrepancy(DiscrepancyType.SALE_NOT_CHARGED, Leg.SALES, groupKey(sale), reason,
                     sale.amount(), null, List.of(sale.ref()), List.of(),
                     List.of(new Effect(groupKey(sale), sale.amount(), sale.date())), sale.date()));
         } else {
-            reason = processorCovered.map(range -> "The processor records end on " + range.last() + ".")
-                    .orElse("No processor records have been imported yet.");
+            reason = processorCovered.isEmpty() ? "No processor records have been imported yet."
+                    : "The imported processor records cover " + processorCovered + ", which leaves " + sale.date() + " open.";
         }
         results.add(single(sale, covered ? State.DISCREPANT : State.WAITING, reason));
     }
@@ -419,8 +415,8 @@ final class SalesMatcher {
     private void reportReturnWithoutCharge(Entry entry) {
         String named = entry.parentRef() != null ? "names charge " + entry.parentRef()
                 : entry.orderRef() != null ? "names order " + entry.orderRef() : "names no charge or order";
-        String reason = entry.entryId() + " " + named + ", and the processor records, which start on "
-                + processorCovered.orElseThrow().first() + ", hold no such charge in " + entry.currency() + ".";
+        String reason = entry.entryId() + " " + named + ", and the imported processor records, which cover " + processorCovered
+                + ", hold no such charge in " + entry.currency() + ".";
         results.add(discrepancy(DiscrepancyType.RETURN_WITHOUT_CHARGE, Leg.SALES, groupKey(entry), reason, null,
                 entry.gross(), List.of(), List.of(entry.ref()), List.of(), entry.date()));
     }
@@ -433,10 +429,6 @@ final class SalesMatcher {
             results.add(discrepancy(DiscrepancyType.ENTRY_INCONSISTENT, Leg.SALES, groupKey(entry), reason, computed,
                     entry.net(), List.of(entry.ref()), List.of(), List.of(), entry.date()));
         }
-    }
-
-    private boolean coveredBySales(LocalDate date) {
-        return salesCovered.isPresent() && date.isBefore(salesCovered.get().last());
     }
 
     private static MatchGroup single(Sale sale, State state, String reason) {

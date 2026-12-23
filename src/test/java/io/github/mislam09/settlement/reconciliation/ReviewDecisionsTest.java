@@ -98,7 +98,7 @@ class ReviewDecisionsTest extends IntegrationTest {
     @Test
     void aMissingDepositResolvesItselfWhenItArrivesEvenAfterBeingAccepted() {
         importFile("payouts.csv", PAYOUTS + "po_7Hq2LmXc91,2026-12-01,150.00,USD\n");
-        importFile("bank.csv", BANK + "2026-12-10,RENT,-900.00,USD,b1\n");
+        importFile("bank.csv", BANK + "2026-12-01,FEE,-1.00,USD,b0\n2026-12-10,RENT,-900.00,USD,b1\n");
         long id = accept("MISSING_DEPOSIT", "Asked the processor");
         importFile("bank2.csv", BANK + "2026-12-11,EXAMPLEPAY PO_7HQ2LMXC91,150.00,USD,b2\n");
         assertThat(status(id)).isEqualTo("RESOLVED");

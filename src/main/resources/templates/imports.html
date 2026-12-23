@@ -42,6 +42,23 @@
     </tbody>
   </table>
   </div>
+
+  <section th:unless="${covered.isEmpty()}">
+    <h2>Dates covered</h2>
+    <p>A file covers every date from its first row to its last. Something counts as missing only on dates that the other side's files cover.</p>
+    <div class="scroll" tabindex="0" role="region" aria-label="Dates covered">
+    <table>
+      <thead><tr><th scope="col">Files</th><th scope="col">Covered</th><th scope="col">No file for</th></tr></thead>
+      <tbody>
+      <tr th:each="source : ${covered}">
+        <td th:text="${source.source()}">Bank statement, USD</td>
+        <td th:text="${@format.dates(source.periods())}">1 Dec 2026 to 20 Dec 2026</td>
+        <td th:classappend="${source.gaps().isEmpty() ? '' : 'attention'}" th:text="${source.gaps().isEmpty() ? '–' : @format.dates(source.gaps())}">–</td>
+      </tr>
+      </tbody>
+    </table>
+    </div>
+  </section>
 </th:block>
 </body>
 </html>

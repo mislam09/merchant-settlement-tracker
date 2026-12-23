@@ -49,6 +49,10 @@ public class SettingsStore {
                         update processor_entries set occurred_on = (occurred_at at time zone :zone)::date
                         where occurred_at is not null and occurred_on <> (occurred_at at time zone :zone)::date""")
                 .param("zone", settings.businessZone().getId()).update();
+        jdbc.sql("""
+                        update import_coverage set first_on = (first_at at time zone :zone)::date, last_on = (last_at at time zone :zone)::date
+                        where first_at is not null""")
+                .param("zone", settings.businessZone().getId()).update();
         jobs.requestReconciliation();
     }
 

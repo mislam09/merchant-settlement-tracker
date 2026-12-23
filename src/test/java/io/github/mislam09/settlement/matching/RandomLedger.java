@@ -61,6 +61,12 @@ final class RandomLedger {
             }
             lines.add(ledger.in(currency(random)).bank(date(random), signedAmount(random), description, reference));
         }
+        if (random.nextInt(3) == 0) {
+            // Two files of one source with a gap between them, in which something may lie.
+            RecordKind kind = RecordKind.values()[random.nextInt(4)];
+            ledger.in("USD").covered(kind, START.toString(), START.plusDays(random.nextInt(4)).toString());
+            ledger.covered(kind, START.plusDays(11).toString(), START.plusDays(14).toString());
+        }
         linkSomething(random, ledger, sales, payouts, lines);
         return ledger.build();
     }

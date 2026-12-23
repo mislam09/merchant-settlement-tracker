@@ -18,9 +18,11 @@ class SalesMatchingTest {
 
     private final LedgerBuilder ledger = new LedgerBuilder();
 
-    /** One settled order on a later day, so that both sources cover the days the tests use. */
+    /** Both files reach from the first day that the tests use to a settled order on a later day. */
     @BeforeEach
     void coverBothSources() {
+        ledger.covered(RecordKind.SALE, "2026-12-01", "2026-12-20");
+        ledger.covered(RecordKind.ENTRY, "2026-12-01", "2026-12-20");
         ledger.sale("later", "2026-12-20T12:00", "1.00");
         ledger.charge("ch_later", "later", "2026-12-20T12:00", "1.00", "0", null);
     }

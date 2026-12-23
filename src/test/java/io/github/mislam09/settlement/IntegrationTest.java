@@ -56,7 +56,7 @@ public abstract class IntegrationTest {
     @BeforeEach
     protected void emptyTheDatabase() {
         jdbc.execute("""
-                truncate jobs, imports, import_notes, sales, processor_entries, payouts, bank_lines, record_conflicts, file_formats,
+                truncate jobs, imports, import_notes, import_coverage, sales, processor_entries, payouts, bank_lines, record_conflicts, file_formats,
                     reconciliation_runs, manual_links, manual_link_records, separations, match_groups, match_members, discrepancies,
                     discrepancy_records, discrepancy_effects, review_events""");
         jdbc.update("update settings set bank_descriptors = '{EXAMPLEPAY}', offline_tenders = '{cash}', business_zone = 'America/Chicago'");

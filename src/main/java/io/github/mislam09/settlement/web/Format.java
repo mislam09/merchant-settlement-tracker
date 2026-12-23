@@ -1,5 +1,6 @@
 package io.github.mislam09.settlement.web;
 
+import io.github.mislam09.settlement.matching.DateRange;
 import io.github.mislam09.settlement.money.Money;
 import io.github.mislam09.settlement.settings.SettingsStore;
 import java.time.LocalDate;
@@ -7,7 +8,9 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 /** Turns values into text for the templates. */
@@ -15,6 +18,7 @@ import org.springframework.stereotype.Component;
 public class Format {
 
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.ENGLISH);
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
     private static final DateTimeFormatter MOMENT = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.ENGLISH);
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ENGLISH);
     private static final DateTimeFormatter MONTH = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH);
@@ -41,6 +45,11 @@ public class Format {
 
     public String day(LocalDate date) {
         return DAY.format(date);
+    }
+
+    public String dates(List<DateRange> ranges) {
+        return ranges.stream().map(range -> range.first().equals(range.last()) ? DATE.format(range.first())
+                : DATE.format(range.first()) + " to " + DATE.format(range.last())).collect(Collectors.joining(", "));
     }
 
     public String clock(LocalDateTime time) {

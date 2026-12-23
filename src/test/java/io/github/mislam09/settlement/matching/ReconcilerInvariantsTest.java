@@ -121,7 +121,7 @@ class ReconcilerInvariantsTest {
         Outcome expected = Reconciler.reconcile(ledger);
         Outcome shuffled = Reconciler.reconcile(new Ledger(shuffle(ledger.sales(), seed), shuffle(ledger.entries(), seed),
                 shuffle(ledger.payouts(), seed), shuffle(ledger.bankLines(), seed), shuffle(ledger.links(), seed),
-                ledger.separations(), ledger.conflicts(), ledger.rules()));
+                ledger.separations(), ledger.conflicts(), ledger.coverage(), ledger.rules()));
         assertThat(Set.copyOf(shuffled.groups())).isEqualTo(Set.copyOf(expected.groups()));
         assertThat(Set.copyOf(shuffled.discrepancies())).isEqualTo(Set.copyOf(expected.discrepancies()));
     }

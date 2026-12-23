@@ -39,6 +39,7 @@ class ImportController {
     String list(Model model) {
         model.addAttribute("imports", queries.latest());
         model.addAttribute("formats", formats.all());
+        model.addAttribute("covered", queries.coveredDates());
         return "imports";
     }
 

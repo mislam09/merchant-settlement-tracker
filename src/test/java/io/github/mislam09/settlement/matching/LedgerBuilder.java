@@ -1,5 +1,6 @@
 package io.github.mislam09.settlement.matching;
 
+import io.github.mislam09.settlement.matching.Coverage.Source;
 import io.github.mislam09.settlement.money.AmountParser;
 import io.github.mislam09.settlement.money.AmountParser.DecimalStyle;
 import io.github.mislam09.settlement.money.Money;
@@ -13,6 +14,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 
 /** Builds small ledgers. Amounts are strings such as "45.00", in USD unless another currency is set. */
 final class LedgerBuilder {
@@ -26,6 +28,7 @@ final class LedgerBuilder {
     private final List<BankLine> bankLines = new ArrayList<>();
     private final List<ManualLink> links = new ArrayList<>();
     private final Set<Separation> separations = new HashSet<>();
+    private final List<Source> files = new ArrayList<>();
     private Set<String> descriptors = Set.of();
     private String currency = "USD";
     private long nextId = 1;
@@ -89,13 +92,6 @@ final class LedgerBuilder {
         return line;
     }
 
-    /** A bank line that only shows how far the statement reaches. */
-    LedgerBuilder statementRunsTo(String when) {
-        descriptors = descriptors.isEmpty() ? Set.of("EXAMPLEPAY") : descriptors;
-        bank(when, "-1.00", "Account fee", null);
-        return this;
-    }
-
     void link(Leg leg, RecordRef... refs) {
         links.add(new ManualLink(nextId++, leg, Arrays.asList(refs), "pat"));
     }
@@ -106,7 +102,29 @@ final class LedgerBuilder {
 
     Ledger build() {
         return new Ledger(List.copyOf(sales), List.copyOf(entries), List.copyOf(payouts), List.copyOf(bankLines),
-                List.copyOf(links), Set.copyOf(separations), List.of(), rules());
+                List.copyOf(links), Set.copyOf(separations), List.of(), coverage(), rules());
+    }
+
+    /** Says which dates one more file of this kind covers. Without that, one file of each kind covers what it holds. */
+    void covered(RecordKind kind, String first, String last) {
+        files.add(new Source(kind, currency, new DateRange(date(first), date(last))));
+    }
+
+    private Coverage coverage() {
+        List<Source> all = new ArrayList<>(files);
+        addFile(all, RecordKind.SALE, sales, Sale::date, sale -> sale.amount().currency());
+        addFile(all, RecordKind.ENTRY, entries, Entry::date, Entry::currency);
+        addFile(all, RecordKind.PAYOUT, payouts.stream().filter(payout -> payout.date() != null).toList(), Payout::date, Payout::currency);
+        addFile(all, RecordKind.BANK_LINE, bankLines, BankLine::date, line -> line.amount().currency());
+        return new Coverage(all);
+    }
+
+    private <T> void addFile(List<Source> all, RecordKind kind, List<T> records, Function<T, LocalDate> date, Function<T, String> currency) {
+        if (!records.isEmpty() && files.stream().noneMatch(file -> file.kind() == kind)) {
+            DateRange dates = new DateRange(records.stream().map(date).min(LocalDate::compareTo).orElseThrow(),
+                    records.stream().map(date).max(LocalDate::compareTo).orElseThrow());
+            records.stream().map(currency).distinct().forEach(c -> all.add(new Source(kind, c, dates)));
+        }
     }
 
     Rules rules() {

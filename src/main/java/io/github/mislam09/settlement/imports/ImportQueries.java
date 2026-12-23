@@ -1,9 +1,18 @@
 package io.github.mislam09.settlement.imports;
 
+import io.github.mislam09.settlement.matching.BusinessCalendar;
+import io.github.mislam09.settlement.matching.Coverage.Source;
+import io.github.mislam09.settlement.matching.DateRange;
+import io.github.mislam09.settlement.matching.Periods;
+import io.github.mislam09.settlement.settings.SettingsStore;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -27,13 +36,37 @@ public class ImportQueries {
                              OffsetDateTime uploadedAt, OffsetDateTime finishedAt) {
     }
 
+    /** @param gaps dates between the periods, for which a file seems to be missing */
+    public record CoveredDates(String source, List<DateRange> periods, List<DateRange> gaps) {
+    }
+
     public record NoteView(int line, String outcome, String message, String raw) {
     }
 
     private final JdbcClient jdbc;
+    private final CoverageStore coverage;
+    private final SettingsStore settings;
 
-    ImportQueries(JdbcClient jdbc) {
+    ImportQueries(JdbcClient jdbc, CoverageStore coverage, SettingsStore settings) {
         this.jdbc = jdbc;
+        this.coverage = coverage;
+        this.settings = settings;
+    }
+
+    /** What the files of each source cover together. Every currency on a bank statement is an account of its own. */
+    public List<CoveredDates> coveredDates() {
+        BusinessCalendar calendar = settings.get().toRules().calendar();
+        Map<String, List<DateRange>> bySource = new LinkedHashMap<>();
+        for (ImportKind kind : ImportKind.values()) {
+            coverage.read().files().stream().filter(file -> file.kind() == RecordTable.of(kind).recordKind())
+                    .sorted(Comparator.comparing(Source::currency))
+                    .forEach(file -> bySource.computeIfAbsent(kind.label() + (kind == ImportKind.BANK ? ", " + file.currency() : ""),
+                            source -> new ArrayList<>()).add(file.dates()));
+        }
+        return bySource.entrySet().stream().map(source -> {
+            Periods periods = Periods.of(source.getValue(), calendar);
+            return new CoveredDates(source.getKey(), periods.ranges(), periods.gaps());
+        }).toList();
     }
 
     public List<ImportView> latest() {

@@ -91,12 +91,12 @@ class SettlementMatchingTest {
     @Test
     void reportsAMissingDepositOnlyOnceTheStatementCoversTheDueDate() {
         Payout payout = ledger.payout("po_A00001", "2026-12-01", "500.00", null);
-        ledger.statementRunsTo("2026-12-04");
+        ledger.covered(RecordKind.BANK_LINE, "2026-12-01", "2026-12-04");
         Outcome early = settlement();
         assertThat(early.discrepancies()).isEmpty();
         assertThat(groupOf(early, payout.ref(), Leg.SETTLEMENT).state()).isEqualTo(State.WAITING);
 
-        ledger.statementRunsTo("2026-12-07");
+        ledger.covered(RecordKind.BANK_LINE, "2026-12-04", "2026-12-07");
         Discrepancy found = only(settlement(), DiscrepancyType.MISSING_DEPOSIT);
         assertThat(found.expected()).isEqualTo(usd("500.00"));
         assertThat(found.effects()).extracting(Effect::amount).containsExactly(usd("500.00"));
@@ -287,7 +287,7 @@ class SettlementMatchingTest {
         ledger.charge("ch_1", "1", "2026-12-01T10:00", "100.00", "0", "po_7Hq2LmXc91");
         ledger.refund("re_1", "ch_1", "2026-12-01T12:00", "-100.00", "po_7Hq2LmXc91");
         Payout payout = ledger.payout("po_7Hq2LmXc91", null, null, null);
-        ledger.statementRunsTo("2026-12-20");
+        ledger.covered(RecordKind.BANK_LINE, "2026-12-01", "2026-12-20");
         assertMatched(settlement(), MatchRule.NOTHING_DUE, payout.ref());
     }
 

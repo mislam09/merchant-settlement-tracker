@@ -57,7 +57,8 @@ review. Bad rows are listed with their line number and reason, and the rest of t
 6. a shortened payout id that fits one payout only, although the amount differs
 
 If two candidates are equally good, nothing is guessed. The case goes to review as ambiguous. A payment counts as missing
-only when the other side's records run past its due date. Until then it is waiting.
+only if the other side's files cover the days on which it should have arrived. Until then it is waiting. A file covers the
+dates from its first row to its last, and **Imports** lists the dates for which a file seems to be missing.
 
 **Review.** Each item shows both sides next to each other. You can link records by hand, accept a difference with a note,
 or reopen it. Decisions survive later imports. An accepted item opens again only if the records behind it change. A match
