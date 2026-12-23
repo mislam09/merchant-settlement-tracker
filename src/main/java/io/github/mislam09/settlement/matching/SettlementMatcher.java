@@ -191,7 +191,7 @@ final class SettlementMatcher {
 
     /** How far the file runs that has the latest news of this day's entries. */
     private LocalDate listedUntil(Batch day) {
-        return ledger.coverage().lastOfOneFile(RecordKind.ENTRY, day.date()).orElse(day.date());
+        return ledger.coverage().payoutIdsListedUntil(day.date()).orElse(day.date());
     }
 
     /** Whether entries of an open day may belong to this payout, so that its entries do not have to add up yet. */

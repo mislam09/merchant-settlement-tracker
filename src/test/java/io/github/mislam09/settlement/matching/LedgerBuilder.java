@@ -114,7 +114,7 @@ final class LedgerBuilder {
 
     /** Says which dates one more file of this kind covers. Without that, one file of each kind covers what it holds. */
     void covered(RecordKind kind, String first, String last) {
-        files.add(new Source(kind, currency, new DateRange(date(first), date(last))));
+        files.add(new Source(kind, currency, new DateRange(date(first), date(last)), kind == RecordKind.ENTRY && payoutIds));
     }
 
     private Coverage coverage() {
@@ -130,7 +130,7 @@ final class LedgerBuilder {
         if (!records.isEmpty() && files.stream().noneMatch(file -> file.kind() == kind)) {
             DateRange dates = new DateRange(records.stream().map(date).min(LocalDate::compareTo).orElseThrow(),
                     records.stream().map(date).max(LocalDate::compareTo).orElseThrow());
-            records.stream().map(currency).distinct().forEach(c -> all.add(new Source(kind, c, dates)));
+            records.stream().map(currency).distinct().forEach(c -> all.add(new Source(kind, c, dates, kind == RecordKind.ENTRY && payoutIds)));
         }
     }
 

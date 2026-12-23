@@ -10,8 +10,12 @@ import java.util.function.Predicate;
 /** What each source can be expected to know. A record without a counterpart is a problem only on dates that are covered. */
 public record Coverage(List<Source> files) {
 
-    /** One file and one currency in it. */
-    public record Source(RecordKind kind, String currency, DateRange dates) {
+    /**
+     * One file and one currency in it.
+     *
+     * @param payoutIds whether this is a file of entries that says which payout each is in
+     */
+    public record Source(RecordKind kind, String currency, DateRange dates, boolean payoutIds) {
     }
 
     Periods of(RecordKind kind, BusinessCalendar calendar) {
@@ -23,9 +27,9 @@ public record Coverage(List<Source> files) {
         return periods(file -> file.kind() == kind && file.currency().equals(currency), calendar);
     }
 
-    /** The latest date of any single file that covers {@code date}. It shows how old the news of a record from that date can be. */
-    Optional<LocalDate> lastOfOneFile(RecordKind kind, LocalDate date) {
-        return files.stream().filter(file -> file.kind() == kind && file.dates().contains(date)).map(file -> file.dates().last())
+    /** How far the longest single file runs that lists the entries of this date with their payout ids. */
+    Optional<LocalDate> payoutIdsListedUntil(LocalDate date) {
+        return files.stream().filter(file -> file.payoutIds() && file.dates().contains(date)).map(file -> file.dates().last())
                 .max(Comparator.naturalOrder());
     }
 

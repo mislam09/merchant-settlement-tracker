@@ -297,6 +297,15 @@ class SettlementMatchingTest {
     }
 
     @Test
+    void aFileWithoutPayoutIdsDoesNotShowThatAnEntryIsUnpaid() {
+        Entry late = ledger.charge("ch_1", "1", "2026-11-30T10:00", "70.00", "0", null);
+        ledger.covered(RecordKind.ENTRY, "2026-11-01", "2026-11-30");
+        ledger.withoutPayoutIds().covered(RecordKind.ENTRY, "2026-11-01", "2026-12-31");
+        ledger.covered(RecordKind.BANK_LINE, "2026-11-01", "2026-12-31");
+        assertThat(groupOf(settlement(), late.ref(), Leg.SETTLEMENT).state()).isEqualTo(State.WAITING);
+    }
+
+    @Test
     void anEntryExportedTooEarlyIsNotCountedBesideAPayoutWithoutEntries() {
         Entry late = ledger.charge("ch_1", "1", "2026-11-30T10:00", "70.00", "0", null);
         ledger.charge("ch_2", "2", "2026-12-02T10:00", "30.00", "0", "po_9Kd4PwYt03");
