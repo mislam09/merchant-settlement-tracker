@@ -192,7 +192,7 @@ class WebTest extends IntegrationTest {
                 + "ch_2,charge,2026-12-18,1002,9.00,0,USD,\n");
         importFile("s.csv", "order_id,sold_at,amount,currency\n1001,2026-11-30,1.00,USD\n1002,2026-12-18,9.00,USD\n");
         assertThat(linkChoices("NOT_PAID_OUT")).as("the bank receives the net amount").contains("50.92 USD</span><span> net,");
-        assertThat(linkChoices("CHARGE_WITHOUT_SALE")).as("the customer paid the gross amount").contains("52.75 USD</span><span> gross,");
+        assertThat(linkChoices("CHARGE_WITHOUT_SALE")).as("the customer paid the gross amount").contains("52.75 USD</span>").doesNotContain("50.92 USD");
     }
 
     private String linkChoices(String type) throws Exception {
