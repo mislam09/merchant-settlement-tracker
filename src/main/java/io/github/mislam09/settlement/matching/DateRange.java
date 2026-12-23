@@ -11,6 +11,10 @@ public record DateRange(LocalDate first, LocalDate last) {
         return !date.isBefore(first) && !date.isAfter(last);
     }
 
+    boolean overlaps(DateRange other) {
+        return !other.last.isBefore(first) && !other.first.isAfter(last);
+    }
+
     @Override
     public String toString() {
         return first.equals(last) ? first.toString() : first + " to " + last;

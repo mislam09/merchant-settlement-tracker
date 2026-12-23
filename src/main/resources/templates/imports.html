@@ -47,10 +47,11 @@
 
   <section th:unless="${covered.isEmpty()}">
     <h2>Dates covered</h2>
-    <p>A file covers every date from its first row to its last. Something counts as missing only on dates that the other side's files cover.</p>
+    <p>A file covers every date from its first row to its last. Something counts as missing only on dates that the other side's files cover.
+      Let each export reach back a week or two into the one before. That closes the gaps between files, and payout ids that were still blank are filled in.</p>
     <div class="scroll" tabindex="0" role="region" aria-label="Dates covered">
     <table>
-      <thead><tr><th scope="col">Files</th><th scope="col">Covered</th><th scope="col">No file for</th></tr></thead>
+      <thead><tr><th scope="col">Files</th><th scope="col">Covered</th><th scope="col">In no file</th></tr></thead>
       <tbody>
       <tr th:each="source : ${covered}">
         <td th:text="${source.source()}">Bank statement, USD</td>

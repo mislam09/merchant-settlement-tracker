@@ -28,6 +28,7 @@
       <td class="day" th:text="${@format.day(group.date())}"></td>
       <td><a th:href="@{/matches/{id}(id=${group.id()})}" th:text="${group.rule().label()}">Same reference</a>
         <span class="state" th:if="${group.state().name() == 'DISCREPANT'}">In review</span>
+        <span class="state" th:if="${group.state().name() == 'WAITING'}">Waiting</span>
         <p class="why" th:text="${group.reason()}"></p></td>
       <td class="number" th:text="${@format.money(group.expected())}"></td>
       <td class="number" th:text="${@format.money(group.actual())}"></td>

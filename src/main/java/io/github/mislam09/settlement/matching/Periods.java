@@ -57,6 +57,14 @@ public final class Periods {
         return ranges.stream().filter(range -> range.contains(date)).findFirst();
     }
 
+    boolean cover(DateRange dates) {
+        return ranges.stream().anyMatch(range -> range.contains(dates.first()) && range.contains(dates.last()));
+    }
+
+    boolean overlap(DateRange dates) {
+        return ranges.stream().anyMatch(dates::overlaps);
+    }
+
     /**
      * The range that covers everything from {@code first} to {@code last} and goes on after that. A file may have been
      * written before its last day was over, so that day proves nothing yet.

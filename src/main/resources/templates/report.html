@@ -50,8 +50,8 @@
     <div>
       <h2>Left out on purpose</h2>
       <p>Sales not paid through the processor: <strong th:text="${report.offlineSales().count()}"></strong>, <span th:text="${@format.money(report.offlineSales().amount())}"></span></p>
-      <p th:if="${report.entriesWithoutPayoutId().count() > 0}">Processor entries that name no payout: <strong th:text="${report.entriesWithoutPayoutId().count()}"></strong>, <span th:text="${@format.money(report.entriesWithoutPayoutId().amount())}"></span> net.
-        The payout report stands in for them, so payouts are compared with the bank but not with their entries.</p>
+      <p th:if="${report.entriesWithoutPayoutId().count() > 0}">Processor entries without a payout id: <strong th:text="${report.entriesWithoutPayoutId().count()}"></strong>, <span th:text="${@format.money(report.entriesWithoutPayoutId().amount())}"></span> net.
+        The payout report covers the days on which they were due to be paid out and stands in for them, so payouts are compared with the bank but not with their entries.</p>
       <p>Bank lines not from the processor: <strong th:text="${report.otherBankLines().count()}"></strong>, <span th:text="${@format.money(report.otherBankLines().amount())}"></span></p>
       <th:block th:if="${report.feeRate()}">
         <h2>Cost of accepting cards</h2>

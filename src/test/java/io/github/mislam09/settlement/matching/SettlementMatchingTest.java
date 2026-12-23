@@ -272,6 +272,46 @@ class SettlementMatchingTest {
         assertThat(found.expected()).isEqualTo(usd("97.00"));
     }
 
+    /** Exports by calendar month: the first one was written before the charge of the 30th was paid out. */
+    @Test
+    void anEntryExportedBeforeItWasPaidOutIsNotCalledUnpaid() {
+        Entry late = ledger.charge("ch_1", "1", "2026-11-30T10:00", "70.00", "0", null);
+        ledger.charge("ch_2", "2", "2026-12-01T10:00", "30.00", "0", "po_7Hq2LmXc91");
+        Payout payout = ledger.payout("po_7Hq2LmXc91", "2026-12-01", "100.00", null);
+        ledger.bank("2026-12-02", "100.00", "EXAMPLEPAY PO_7HQ2LMXC91", null);
+        ledger.covered(RecordKind.ENTRY, "2026-11-01", "2026-11-30");
+        ledger.covered(RecordKind.ENTRY, "2026-12-01", "2026-12-31");
+        ledger.covered(RecordKind.BANK_LINE, "2026-11-01", "2026-12-31");
+        Outcome outcome = settlement();
+        assertThat(outcome.discrepancies()).isEmpty();
+        MatchGroup waiting = groupOf(outcome, late.ref(), Leg.SETTLEMENT);
+        MatchGroup paid = groupOf(outcome, payout.ref(), Leg.SETTLEMENT);
+        assertThat(List.of(waiting.state(), paid.state())).containsOnly(State.WAITING);
+        assertThat(waiting.reason()).contains("newer export");
+        assertThat(paid.reason()).contains("70.00 USD", "newer export");
+        assertThat(waiting.balance().plus(paid.balance()).minor()).as("the two cancel out").isZero();
+
+        ledger.covered(RecordKind.ENTRY, "2026-11-20", "2026-12-20");
+        assertThat(types(settlement())).as("a file that runs on for three weeks and still names no payout")
+                .containsExactly(DiscrepancyType.PAYOUT_COMPOSITION, DiscrepancyType.NOT_PAID_OUT);
+    }
+
+    @Test
+    void anEntryExportedTooEarlyIsNotCountedBesideAPayoutWithoutEntries() {
+        Entry late = ledger.charge("ch_1", "1", "2026-11-30T10:00", "70.00", "0", null);
+        ledger.charge("ch_2", "2", "2026-12-02T10:00", "30.00", "0", "po_9Kd4PwYt03");
+        ledger.payout("po_7Hq2LmXc91", "2026-12-01", "70.00", null);
+        ledger.payout("po_9Kd4PwYt03", "2026-12-02", "30.00", null);
+        ledger.covered(RecordKind.PAYOUT, "2026-11-01", "2026-12-31");
+        ledger.bank("2026-12-02", "70.00", "EXAMPLEPAY", null);
+        ledger.bank("2026-12-03", "30.00", "EXAMPLEPAY", null);
+        ledger.covered(RecordKind.ENTRY, "2026-11-01", "2026-11-30");
+        ledger.covered(RecordKind.ENTRY, "2026-12-01", "2026-12-31");
+        Outcome outcome = settlement();
+        assertThat(outcome.discrepancies()).isEmpty();
+        assertThat(outcome.outOfScope()).containsExactly(late.ref());
+    }
+
     @Test
     void ignoresBankLinesThatAreNotFromTheProcessor() {
         ledger.descriptors("ExamplePay");

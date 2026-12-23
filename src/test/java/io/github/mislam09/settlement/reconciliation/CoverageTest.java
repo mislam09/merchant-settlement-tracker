@@ -44,9 +44,9 @@ class CoverageTest extends IntegrationTest {
 
     @Test
     void theOtherSourcesAreJudgedTheSameWay() {
-        String processor = "entry_id,type,created_at,order_id,gross,currency\n";
-        importFile("october.csv", processor + "ch_1,charge,2026-10-01,1001,5.00,USD\nch_2,charge,2026-10-30,1009,5.00,USD\n");
-        importFile("december.csv", processor + "ch_3,charge,2026-12-01,1030,5.00,USD\nch_4,charge,2026-12-20,1040,5.00,USD\n");
+        String processor = "entry_id,type,created_at,order_id,gross,currency,payout_id\n";
+        importFile("october.csv", processor + "ch_1,charge,2026-10-01,1001,5.00,USD,\nch_2,charge,2026-10-30,1009,5.00,USD,\n");
+        importFile("december.csv", processor + "ch_3,charge,2026-12-01,1030,5.00,USD,\nch_4,charge,2026-12-20,1040,5.00,USD,\n");
         importFile("sales.csv", "order_id,sold_at,amount,currency\n1001,2026-10-01,5.00,USD\n1005,2026-10-15,5.00,USD\n1020,2026-11-15,5.00,USD\n"
                 + "1035,2026-12-10,5.00,USD\n1040,2026-12-20,5.00,USD\n");
         importFile("bank.csv", BANK + "2026-11-12,EXAMPLEPAY,77.00,USD\n2026-12-10,EXAMPLEPAY,78.00,USD\n");

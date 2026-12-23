@@ -50,11 +50,22 @@ final class SettlementMatcher {
         }
     }
 
+    private static final String NEWER_EXPORT = " A newer export of the processor entries from those days will tell.";
+
     private record Solution(List<Batch> batches, List<Deposit> deposits, int candidates) {
 
         List<Object> parts() {
             return Stream.<Object>concat(batches.stream(), deposits.stream()).toList();
         }
+    }
+
+    /**
+     * One day's entries for which the files leave open in which payout they are.
+     *
+     * @param payoutDates when that payout can have been sent. If the file has payout ids, this starts where the file ends,
+     *                    since a payout from before would have been named.
+     */
+    private record OpenDay(Batch day, DateRange payoutDates) {
     }
 
     private final Ledger ledger;
@@ -66,11 +77,16 @@ final class SettlementMatcher {
     private final Map<Long, Deposit> openDeposits = new LinkedHashMap<>();
     private final Map<Object, String> notes = new HashMap<>();
     private final Map<LocalDate, LocalDate> lastExpectedDays = new HashMap<>();
-    /** Currencies in which only the payout report says what was paid out. */
-    private final Set<String> withoutPayoutIds = new HashSet<>();
+    private final List<OpenDay> openDays = new ArrayList<>();
+    /** Open days that may be in a payout of the report, which does not cover all the dates in question. */
+    private final List<OpenDay> perhapsReported = new ArrayList<>();
+    /** Dates on which money may arrive that no file explains yet, by currency. */
+    private final Map<String, List<DateRange>> unexplainedArrivals = new HashMap<>();
+    /** Currencies in which some entries come from a file without payout ids. */
+    private final Set<String> withoutPayoutIds;
     private final Periods processorCovered;
-    private final Periods payoutsCovered;
     private final Periods entriesCovered;
+    private final Map<String, Periods> payoutsCovered = new HashMap<>();
     private final Map<String, Periods> bankCovered = new HashMap<>();
 
     SettlementMatcher(Ledger ledger, Results results) {
@@ -78,10 +94,10 @@ final class SettlementMatcher {
         this.rules = ledger.rules();
         this.results = results;
         this.payouts = withoutBareNames(ledger);
-        buildBatches();
+        this.withoutPayoutIds = ledger.entries().stream().filter(entry -> !entry.payoutKnown()).map(Entry::currency).collect(Collectors.toSet());
         this.processorCovered = ledger.coverage().ofProcessor(rules.calendar());
-        this.payoutsCovered = ledger.coverage().of(RecordKind.PAYOUT, rules.calendar());
         this.entriesCovered = ledger.coverage().of(RecordKind.ENTRY, rules.calendar());
+        buildBatches();
     }
 
     void run() {
@@ -90,6 +106,7 @@ final class SettlementMatcher {
         matchByReference();
         matchByAmount(MatchRule.PARTIAL_REFERENCE, this::window);
         matchByAmount(MatchRule.AMOUNT_IN_WINDOW, this::window);
+        matchDaysThatNoPayoutTook();
         matchCombinations();
         matchByAmount(MatchRule.PARTIAL_REFERENCE, batch -> DateRange.ALWAYS);
         matchByPartialReferenceOnly();
@@ -117,23 +134,71 @@ final class SettlementMatcher {
         }
         Map<String, List<Entry>> byPayout = new HashMap<>();
         Map<Day, List<Entry>> unpaid = new LinkedHashMap<>();
-        Set<String> reported = payouts.stream().filter(payout -> payout.date() != null).map(Payout::currency).collect(Collectors.toSet());
         for (Entry entry : ledger.entries()) {
             Payout payout = payoutById.get(entry.payoutRef());
             if (payout != null && payout.currency().equals(entry.currency())) {
                 byPayout.computeIfAbsent(payout.payoutId(), id -> new ArrayList<>()).add(entry);
-            } else if (linkedByHand.contains(entry.ref())) {
-                continue;
-            } else if (!entry.payoutKnown() && reported.contains(entry.currency())) {
-                // It is in one of the reported payouts, but in which one is unknown. Counting both would count the money twice.
-                results.leaveOut(entry.ref());
-                withoutPayoutIds.add(entry.currency());
-            } else {
+            } else if (!linkedByHand.contains(entry.ref())) {
                 unpaid.computeIfAbsent(new Day(entry.currency(), entry.date()), day -> new ArrayList<>()).add(entry);
             }
         }
         payouts.forEach(payout -> addBatch(Batch.ofPayout(payout, byPayout.getOrDefault(payout.payoutId(), List.of()))));
-        unpaid.values().forEach(entries -> addBatch(Batch.ofUnpaidDay(entries)));
+        List<Payout> withoutEntries = payouts.stream().filter(payout -> payout.date() != null && !byPayout.containsKey(payout.payoutId())).toList();
+        unpaid.values().forEach(entries -> placeDay(Batch.ofUnpaidDay(entries), withoutEntries));
+    }
+
+    /**
+     * Entries without a payout id were not paid out, or their file does not say so. In the second case they may be in a
+     * payout of the report, and counting both would count the money twice. The report speaks only for the dates it covers.
+     */
+    private void placeDay(Batch day, List<Payout> withoutEntries) {
+        LocalDate due = lastPayoutDay(day);
+        LocalDate listedUntil = listedUntil(day);
+        if (day.payoutKnown() && listedUntil.isAfter(due)) {
+            addBatch(day);
+            return;
+        }
+        OpenDay open = new OpenDay(day, new DateRange(day.payoutKnown() ? listedUntil : day.date(), due));
+        openDays.add(open);
+        Periods reported = payoutsCovered.computeIfAbsent(day.currency(), currency -> ledger.coverage().of(RecordKind.PAYOUT, currency, rules.calendar()));
+        boolean inReport = day.payoutKnown()
+                ? withoutEntries.stream().anyMatch(payout -> payout.currency().equals(day.currency()) && open.payoutDates().contains(payout.date()))
+                : reported.overlap(open.payoutDates());
+        if (!inReport) {
+            addBatch(day);
+            if (day.payoutKnown()) {
+                expectArrivals(open);
+            }
+        } else if (reported.cover(open.payoutDates())) {
+            leaveOut(day);
+        } else {
+            perhapsReported.add(open);
+        }
+    }
+
+    private void leaveOut(Batch day) {
+        day.entries().forEach(entry -> results.leaveOut(entry.ref()));
+    }
+
+    private void expectArrivals(OpenDay open) {
+        unexplainedArrivals.computeIfAbsent(open.day().currency(), currency -> new ArrayList<>()).add(new DateRange(open.payoutDates().first(),
+                rules.calendar().plus(open.payoutDates().last(), rules.settlementDays())));
+    }
+
+    private LocalDate lastPayoutDay(Batch day) {
+        return rules.calendar().plus(day.date(), rules.payoutDays());
+    }
+
+    /** How far the file runs that has the latest news of this day's entries. */
+    private LocalDate listedUntil(Batch day) {
+        return ledger.coverage().lastOfOneFile(RecordKind.ENTRY, day.date()).orElse(day.date());
+    }
+
+    /** Whether entries of an open day may belong to this payout, so that its entries do not have to add up yet. */
+    private boolean mayLackEntries(Batch batch) {
+        DateRange sent = new DateRange(batch.date(), batch.payout().date() != null ? batch.date() : lastPayoutDay(batch));
+        return openDays.stream().anyMatch(open -> open.day().currency().equals(batch.currency()) && open.payoutDates().overlaps(sent)
+                && (!open.day().payoutKnown() || batch.entries().stream().allMatch(entry -> entry.date().isAfter(open.payoutDates().first()))));
     }
 
     private void addBatch(Batch batch) {
@@ -280,6 +345,18 @@ final class SettlementMatcher {
         }
     }
 
+    /** What the payouts of the report leave over may still show that a day was paid out before or after the dates it covers. */
+    private void matchDaysThatNoPayoutTook() {
+        perhapsReported.forEach(open -> addBatch(open.day()));
+        matchByAmount(MatchRule.AMOUNT_IN_WINDOW, this::window);
+        for (OpenDay open : perhapsReported) {
+            if (openBatches.remove(open.day())) {
+                leaveOut(open.day());
+                expectArrivals(open);
+            }
+        }
+    }
+
     /**
      * Tries one bank line for several payouts, and one payout in several bank lines. A solution counts only
      * when it is the sole one for its anchor and shares no record with any other solution.
@@ -396,7 +473,10 @@ final class SettlementMatcher {
         List<RecordRef> lineRefs = deposits.stream().map(deposit -> deposit.line().ref()).toList();
 
         Money surplus = received.minus(expected);
-        if (surplus.minor() != 0) {
+        Optional<String> openQuestion = Optional.empty();
+        if (surplus.minor() != 0 && batches.size() == 1 && isPartialSum(batches.getFirst())) {
+            openQuestion = Optional.of(" The bank received " + received + " and the entries of the payout net to " + expected + "." + NEWER_EXPORT);
+        } else if (surplus.minor() != 0) {
             boolean smaller = Math.abs(received.minor()) < Math.abs(expected.minor())
                     && Long.signum(received.minor()) * Long.signum(expected.minor()) >= 0;
             DiscrepancyType type = smaller ? DiscrepancyType.SHORT_DEPOSIT
@@ -415,11 +495,25 @@ final class SettlementMatcher {
         if ((rule == MatchRule.REFERENCE || rule == MatchRule.PARTIAL_REFERENCE) && batches.size() == 1) {
             checkTiming(key, batches.getFirst(), deposits);
         }
-        batches.forEach(batch -> checkComposition(batch, key, date));
+        for (Batch batch : batches) {
+            Optional<String> composition = checkComposition(batch, key, date);
+            openQuestion = composition.isPresent() ? composition : openQuestion;
+        }
         boolean settled = members.stream().map(Member::amount).reduce(Money::plus).orElseThrow().minor() == 0
                 && surplus.minor() == 0;
-        results.add(new MatchGroup(key, Leg.SETTLEMENT, currency, settled ? State.MATCHED : State.DISCREPANT, rule, reason,
-                members, date, link));
+        results.add(group(key, currency, settled ? State.MATCHED : State.DISCREPANT, rule, reason, openQuestion, members, date, link));
+    }
+
+    /** With an open question the group waits. Its discrepancies, if any, explain only a part of its balance. */
+    private static MatchGroup group(String key, String currency, State state, MatchRule rule, String reason, Optional<String> openQuestion,
+                                    List<Member> members, LocalDate date, Long link) {
+        return new MatchGroup(key, Leg.SETTLEMENT, currency, openQuestion.isPresent() ? State.WAITING : state, rule,
+                reason + openQuestion.orElse(""), members, date, link);
+    }
+
+    /** Nobody stated the amount of the payout, and some of its entries may not be known as such yet. */
+    private boolean isPartialSum(Batch batch) {
+        return batch.payout() != null && batch.payout().amount() == null && mayLackEntries(batch);
     }
 
     private void judgeUnmatched(Batch batch) {
@@ -433,21 +527,38 @@ final class SettlementMatcher {
             rule = MatchRule.NOTHING_DUE;
             reason = "The batch nets to zero, so there is nothing to deposit.";
         } else if (batch.payout() == null) {
-            LocalDate due = rules.calendar().plus(batch.date(), rules.payoutDays());
-            Optional<DateRange> covered = processorCovered.beyond(batch.date(), due);
-            state = covered.isPresent() ? State.DISCREPANT : State.WAITING;
-            reason = plural(batch.entries().size(), "processor entry") + " of " + batch.date() + " had no payout "
-                    + covered.map(range -> rules.payoutDays() + " business days later. The processor records run to " + range.last() + ".")
-                    .orElseGet(() -> "in the imported processor records, which cover " + processorCovered + ". A payout is due by " + due + ".");
-            if (covered.isPresent()) {
+            LocalDate due = lastPayoutDay(batch);
+            String entries = plural(batch.entries().size(), "processor entry") + " of " + batch.date();
+            boolean unpaid;
+            if (batch.payoutKnown()) {
+                LocalDate listedUntil = listedUntil(batch);
+                unpaid = listedUntil.isAfter(due);
+                reason = entries + " had no payout " + (unpaid
+                        ? rules.payoutDays() + " business days later. The processor records run to " + listedUntil + "."
+                        : "when they were exported. The file that lists them runs to " + listedUntil + ", and a payout is due by " + due + "."
+                                + NEWER_EXPORT);
+            } else {
+                LocalDate arrival = rules.calendar().plus(due, rules.settlementDays());
+                Periods bank = bankCovered(batch.currency());
+                unpaid = bank.beyond(batch.date(), arrival).isPresent();
+                reason = "The processor's file does not say when " + entries + " were paid out. "
+                        + (bank.isEmpty() ? "No " + batch.currency() + " bank statement has been imported yet."
+                        : "The imported " + batch.currency() + " bank statement covers " + bank + (unpaid ? " and has no line that fits them."
+                        : ", and not all of " + batch.date() + " to " + arrival + "."));
+            }
+            state = unpaid ? State.DISCREPANT : State.WAITING;
+            if (unpaid) {
                 results.add(discrepancy(DiscrepancyType.NOT_PAID_OUT, Leg.SETTLEMENT, batch.key(),
                         reason + notes.getOrDefault(batch, ""), expected, null, batch.refs(), List.of(),
                         List.of(new Effect(batch.key(), expected, date)), date));
             }
+        } else if (isPartialSum(batch) && openDeposits.values().stream().anyMatch(deposit -> plausiblePart(batch, deposit) && deposit.mayBelongTo(batch))) {
+            state = State.WAITING;
+            reason = "The entries of payout " + batch.payout().payoutId() + " net to " + expected + ". No bank line has that amount, but one without a "
+                    + "match may be this payout with further entries." + NEWER_EXPORT;
         } else {
             LocalDate due = lastExpectedDay(batch);
-            Periods bank = bankCovered.computeIfAbsent(batch.currency(),
-                    currency -> ledger.coverage().ofBank(currency, rules.calendar()));
+            Periods bank = bankCovered(batch.currency());
             Optional<DateRange> covered = bank.beyond(due, due);
             state = covered.isPresent() ? State.DISCREPANT : State.WAITING;
             String statement = "The imported " + batch.currency() + " bank statement covers ";
@@ -462,14 +573,18 @@ final class SettlementMatcher {
                         List.of(new Effect(batch.key(), expected, date)), date));
             }
         }
-        checkComposition(batch, batch.key(), date);
-        results.add(new MatchGroup(batch.key(), Leg.SETTLEMENT, batch.currency(), state, rule, reason, batch.members(),
-                date, null));
+        results.add(group(batch.key(), batch.currency(), state, rule, reason, checkComposition(batch, batch.key(), date), batch.members(), date, null));
+    }
+
+    private Periods bankCovered(String currency) {
+        return bankCovered.computeIfAbsent(currency, of -> ledger.coverage().of(RecordKind.BANK_LINE, of, rules.calendar()));
     }
 
     private void judgeUnmatched(Deposit deposit) {
         BankLine line = deposit.line();
-        Periods known = withoutPayoutIds.contains(line.amount().currency()) ? payoutsCovered : processorCovered;
+        boolean mayBeExplainedLater = unexplainedArrivals.getOrDefault(line.amount().currency(), List.of()).stream()
+                .anyMatch(dates -> dates.contains(line.date()));
+        Periods known = mayBeExplainedLater ? payoutsCovered.get(line.amount().currency()) : processorCovered;
         Optional<DateRange> covered = known.around(line.date());
         String reason;
         if (covered.isPresent()) {
@@ -483,7 +598,8 @@ final class SettlementMatcher {
                     line.amount(), List.of(), List.of(line.ref()),
                     List.of(new Effect(groupKey(deposit), line.amount().negated(), line.date())), line.date()));
         } else {
-            reason = known.isEmpty() ? "No processor records have been imported yet."
+            reason = mayBeExplainedLater ? "It may pay out entries that have no payout id in the imported files." + NEWER_EXPORT
+                    : known.isEmpty() ? "No processor records have been imported yet."
                     : "The imported processor records cover " + known + ", which leaves " + line.date() + " open.";
         }
         results.add(single(deposit, covered.isPresent() ? State.DISCREPANT : State.WAITING, reason));
@@ -510,9 +626,8 @@ final class SettlementMatcher {
                 batch.refs(), List.of(line.ref()),
                 List.of(new Effect(batch.key(), batch.expectedDeposit(), date),
                         new Effect(groupKey(deposit), line.amount().negated(), date)), date));
-        checkComposition(batch, batch.key(), date);
-        results.add(new MatchGroup(batch.key(), Leg.SETTLEMENT, batch.currency(), State.DISCREPANT, MatchRule.UNMATCHED,
-                reason, batch.members(), batch.lastDate(), null));
+        results.add(group(batch.key(), batch.currency(), State.DISCREPANT, MatchRule.UNMATCHED, reason,
+                checkComposition(batch, batch.key(), date), batch.members(), batch.lastDate(), null));
         results.add(single(deposit, State.DISCREPANT, reason));
     }
 
@@ -522,9 +637,8 @@ final class SettlementMatcher {
         for (Batch batch : batches) {
             openBatches.remove(batch);
             effects.add(new Effect(batch.key(), batch.expectedDeposit(), batch.lastDate()));
-            checkComposition(batch, batch.key(), batch.lastDate());
-            results.add(new MatchGroup(batch.key(), Leg.SETTLEMENT, currency, State.DISCREPANT, MatchRule.UNMATCHED, reason,
-                    batch.members(), batch.lastDate(), null));
+            results.add(group(batch.key(), currency, State.DISCREPANT, MatchRule.UNMATCHED, reason,
+                    checkComposition(batch, batch.key(), batch.lastDate()), batch.members(), batch.lastDate(), null));
         }
         for (Deposit deposit : deposits) {
             openDeposits.remove(deposit.line().id());
@@ -540,22 +654,30 @@ final class SettlementMatcher {
                 latest(Stream.concat(batches.stream().map(Batch::lastDate), deposits.stream().map(d -> d.line().date())).toList())));
     }
 
-    /** The processor's stated payout should equal the net of the entries it assigns to that payout. */
-    private void checkComposition(Batch batch, String groupKey, LocalDate date) {
+    /**
+     * The processor's stated payout should equal the net of the entries it assigns to that payout.
+     *
+     * @return what to say if that cannot be judged yet
+     */
+    private Optional<String> checkComposition(Batch batch, String groupKey, LocalDate date) {
         if (batch.payout() == null || batch.payout().amount() == null) {
-            return;
+            return Optional.empty();
         }
         Payout payout = batch.payout();
         Money stated = payout.amount();
         if (batch.entries().isEmpty()) {
-            if (entriesCovered.around(batch.date()).isPresent() && !withoutPayoutIds.contains(batch.currency())) {
+            if (entriesCovered.around(batch.date()).isPresent() && !withoutPayoutIds.contains(batch.currency()) && !mayLackEntries(batch)) {
                 results.add(discrepancy(DiscrepancyType.PAYOUT_COMPOSITION, Leg.SETTLEMENT, batch.key(),
                         "The processor paid out " + stated + ", but no entry carries this payout id, so its make-up cannot be checked.",
                         null, stated, List.of(), List.of(payout.ref()), List.of(), date));
             }
-            return;
+            return Optional.empty();
         }
         Money itemised = batch.ledgerAmount();
+        if (!itemised.equals(stated) && mayLackEntries(batch)) {
+            return Optional.of(" The processor reports a payout of " + stated + ", and its entries net to " + itemised + ". The difference of "
+                    + itemised.minus(stated).magnitude() + " may be entries that had no payout id when they were exported." + NEWER_EXPORT);
+        }
         if (!itemised.equals(stated)) {
             Money difference = itemised.minus(stated);
             String reason = "The " + plural(batch.entries().size(), "entry") + " of payout " + payout.payoutId() + " net to "
@@ -566,6 +688,7 @@ final class SettlementMatcher {
                     batch.entries().stream().map(Entry::ref).toList(), List.of(payout.ref()),
                     List.of(new Effect(groupKey, difference, date)), date));
         }
+        return Optional.empty();
     }
 
     private void checkTiming(String key, Batch batch, List<Deposit> deposits) {

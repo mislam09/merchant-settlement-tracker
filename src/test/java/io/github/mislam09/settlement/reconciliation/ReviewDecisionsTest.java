@@ -73,7 +73,7 @@ class ReviewDecisionsTest extends IntegrationTest {
         assertThat(december.closing().minor()).as("the customer has the money back").isZero();
         assertThat(january.closing().minor()).as("the merchant has it again").isEqualTo(-4500);
         assertThat(december.tiesOut() && january.tiesOut()).isTrue();
-        assertThat(openTypes()).as("nothing was paid out in this example").containsExactly("DUPLICATE_CHARGE", "NOT_PAID_OUT", "NOT_PAID_OUT");
+        assertThat(openTypes()).as("without a bank statement nobody knows what was paid out").containsExactly("DUPLICATE_CHARGE");
     }
 
     @Test

@@ -62,6 +62,11 @@ final class Batch {
         return key;
     }
 
+    /** Whether the processor's files would say in which payout every entry is. */
+    boolean payoutKnown() {
+        return entries.stream().allMatch(Entry::payoutKnown);
+    }
+
     /** What the processor said it sent, or the entries' sum when it did not say. */
     Money expectedDeposit() {
         return payout != null && payout.amount() != null ? payout.amount() : ledgerAmount();
