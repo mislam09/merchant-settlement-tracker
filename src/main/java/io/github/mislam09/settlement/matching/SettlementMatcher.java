@@ -242,18 +242,24 @@ final class SettlementMatcher {
                         && (byReference ? deposit.namesInPart(batch) : deposit.hits().isEmpty()))) {
             Batch batch = component.left().getFirst();
             Deposit deposit = component.right().getFirst();
-            if (!component.isOnlyChoice()) {
+            boolean namedOnlyHere = byReference && component.left().size() == 1
+                    && component.right().stream().allMatch(other -> other.hits().shortened().size() == 1);
+            if (!component.isOnlyChoice() && !namedOnlyHere) {
                 reportAmbiguity(component.left(), component.right(), plural(component.left().size(), "payout") + " and "
                         + plural(component.right().size(), "bank line") + " of " + batch.expectedDeposit()
-                        + (byReference ? " go together equally well, because the shortened references fit more than one."
+                        + (byReference ? " go together equally well, because " + (component.left().size() == 1
+                        ? "each line carries a shortened reference that fits this payout and others."
+                        : component.right().size() == 1 ? "the shortened reference fits more than one payout."
+                        : "the shortened references fit more than one payout.")
                         : " fall in the same window, and no reference tells them apart."));
             } else {
                 String reason = byReference
-                        ? "The bank line carries the start of the reference of " + batch.describe() + " and the exact amount."
+                        ? (component.right().size() == 1 ? "The bank line carries" : component.right().size() + " bank lines carry")
+                                + " the start of the reference of " + batch.describe() + " and the exact amount."
                         : "The only bank line of " + batch.expectedDeposit() + " from " + batch.date() + " to "
                                 + lastExpectedDay(batch) + ", and " + batch.describe()
                                 + " is the only one it fits. The bank gave no usable reference.";
-                settle(rule, reason, null, component.left(), List.of(deposit));
+                settle(rule, reason, null, component.left(), component.right());
             }
         }
     }

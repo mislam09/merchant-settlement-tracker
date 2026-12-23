@@ -387,4 +387,25 @@ class SettlementMatchingTest {
         only(outcome, DiscrepancyType.SHORT_DEPOSIT);
         assertThat(groupOf(outcome, named.ref(), Leg.SETTLEMENT)).isEqualTo(groupOf(outcome, line.ref(), Leg.SETTLEMENT));
     }
+
+    @Test
+    void aDepositThatComesTwiceIsARepeatEvenIfItsReferenceIsShortened() {
+        Payout payout = ledger.payout("po_7Hq2LmXc91", "2026-12-01", "100.00", null);
+        BankLine first = ledger.bank("2026-12-02", "100.00", "EXAMPLEPAY PO7HQ2LM", null);
+        BankLine second = ledger.bank("2026-12-03", "100.00", "EXAMPLEPAY PO7HQ2LM", null);
+        Outcome outcome = settlement();
+        Discrepancy repeated = only(outcome, DiscrepancyType.DUPLICATE_DEPOSIT);
+        assertThat(repeated.expectedRecords()).containsExactly(payout.ref());
+        assertThat(repeated.actualRecords()).containsExactlyInAnyOrder(first.ref(), second.ref());
+        assertThat(repeated.reason()).contains("2 bank lines carry the start of the reference of payout po_7Hq2LmXc91");
+    }
+
+    @Test
+    void saysWhichSideOfAnAmbiguityIsUnclear() {
+        ledger.payout("po_7Hq2LmXc91", "2026-12-01", "100.00", null);
+        ledger.payout("po_7Hq2LmAb22", "2026-12-01", "100.00", null);
+        ledger.bank("2026-12-02", "100.00", "EXAMPLEPAY PO7HQ2LM", null);
+        assertThat(only(settlement(), DiscrepancyType.AMBIGUOUS_DEPOSIT).reason())
+                .contains("the shortened reference fits more than one payout");
+    }
 }
