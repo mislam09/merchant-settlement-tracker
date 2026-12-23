@@ -59,7 +59,11 @@ public abstract class IntegrationTest {
                 truncate jobs, imports, import_notes, import_coverage, sales, processor_entries, payouts, bank_lines, record_conflicts, file_formats,
                     reconciliation_runs, manual_links, manual_link_records, separations, match_groups, match_members, discrepancies,
                     discrepancy_records, discrepancy_effects, review_events""");
-        jdbc.update("update settings set bank_descriptors = '{EXAMPLEPAY}', offline_tenders = '{cash}', business_zone = 'America/Chicago', default_currency = null");
+        // Test classes share the database and run in any order, so every setting has to start from what the migrations set.
+        jdbc.execute("create table if not exists migrated_settings as table settings");
+        jdbc.execute("truncate settings");
+        jdbc.update("insert into settings select * from migrated_settings");
+        jdbc.update("update settings set bank_descriptors = '{EXAMPLEPAY}', offline_tenders = '{cash}'");
     }
 
     /** Stores a file and runs all jobs that follow from it. */
