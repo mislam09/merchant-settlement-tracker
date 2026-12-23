@@ -30,6 +30,10 @@ public class JobQueue {
         enqueue(JobType.IMPORT, importId, "import:" + importId);
     }
 
+    public void requestRemoval(long importId) {
+        enqueue(JobType.REMOVE_IMPORT, importId, "remove:" + importId);
+    }
+
     /**
      * The whole ledger is one unit of work, because a deposit in the first days of a month settles a payout
      * from the month before. Requests that arrive while one is waiting are merged into it.

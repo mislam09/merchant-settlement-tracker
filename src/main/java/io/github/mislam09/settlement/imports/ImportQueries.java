@@ -22,7 +22,8 @@ public class ImportQueries {
 
     private static final String IMPORTS = """
             select i.id, i.kind, coalesce(f.name, 'Standard') as format, i.filename, i.status, i.failure, i.charset, i.rows_new, i.rows_known,
-                i.rows_completed, i.rows_conflicting, i.rows_rejected, i.ignored_columns, i.without_payout_ids, i.uploaded_by, i.uploaded_at, i.finished_at
+                i.rows_completed, i.rows_conflicting, i.rows_rejected, i.ignored_columns, i.without_payout_ids, i.uploaded_by, i.uploaded_at,
+                i.removed_by, i.removed_at, i.rows_removed
             from imports i left join file_formats f on f.id = i.format_id""";
     private static final int LISTED = 100;
 
@@ -30,12 +31,13 @@ public class ImportQueries {
      * @param added     rows not seen before
      * @param known     rows recorded earlier with the same contents
      * @param completed rows that filled a blank in a recorded row
+     * @param removed   records that went when the import was removed
      * @param ignoredColumns columns of the file that were not used
      */
     public record ImportView(long id, ImportKind kind, String format, String filename, String status, String failure, String charset,
                              int added, int known, int completed, int conflicting, int rejected, List<String> ignoredColumns,
                              boolean withoutPayoutIds, String uploadedBy,
-                             OffsetDateTime uploadedAt, OffsetDateTime finishedAt) {
+                             OffsetDateTime uploadedAt, String removedBy, OffsetDateTime removedAt, int removed) {
     }
 
     /** @param gaps dates between the periods, for which a file seems to be missing */
@@ -90,6 +92,7 @@ public class ImportQueries {
                 rs.getString("status"), rs.getString("failure"), rs.getString("charset"), rs.getInt("rows_new"), rs.getInt("rows_known"),
                 rs.getInt("rows_completed"), rs.getInt("rows_conflicting"), rs.getInt("rows_rejected"),
                 List.of((String[]) rs.getArray("ignored_columns").getArray()), rs.getBoolean("without_payout_ids"), rs.getString("uploaded_by"),
-                rs.getObject("uploaded_at", OffsetDateTime.class), rs.getObject("finished_at", OffsetDateTime.class));
+                rs.getObject("uploaded_at", OffsetDateTime.class), rs.getString("removed_by"),
+                rs.getObject("removed_at", OffsetDateTime.class), rs.getInt("rows_removed"));
     }
 }

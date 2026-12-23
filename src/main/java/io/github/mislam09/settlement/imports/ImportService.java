@@ -1,12 +1,11 @@
 package io.github.mislam09.settlement.imports;
 
 import io.github.mislam09.settlement.Sha256;
+import io.github.mislam09.settlement.db.LedgerLock;
 import io.github.mislam09.settlement.imports.ParsedFile.Note;
 import io.github.mislam09.settlement.jobs.JobHandler;
 import io.github.mislam09.settlement.jobs.JobQueue;
 import io.github.mislam09.settlement.jobs.JobType;
-import io.github.mislam09.settlement.settings.Settings;
-import io.github.mislam09.settlement.settings.SettingsStore;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -24,10 +23,6 @@ public class ImportService implements JobHandler {
     public record Receipt(long importId, boolean repeated) {
     }
 
-    /** What an import needs to know about its file. */
-    private record StoredFile(ImportKind kind, Long formatId, byte[] content) {
-    }
-
     /** Enough to find out what is wrong with a file without storing a copy of it line by line. */
     private static final int NOTES_PER_OUTCOME = 1_000;
 
@@ -35,17 +30,19 @@ public class ImportService implements JobHandler {
     private final JdbcTemplate template;
     private final JobQueue jobs;
     private final FileFormatStore formats;
-    private final SettingsStore settings;
+    private final StoredFiles files;
     private final RecordLoader loader;
+    private final LedgerLock lock;
 
-    ImportService(JdbcClient jdbc, JdbcTemplate template, JobQueue jobs, FileFormatStore formats, SettingsStore settings,
-                  RecordLoader loader) {
+    ImportService(JdbcClient jdbc, JdbcTemplate template, JobQueue jobs, FileFormatStore formats, StoredFiles files,
+                  RecordLoader loader, LedgerLock lock) {
         this.jdbc = jdbc;
         this.template = template;
         this.jobs = jobs;
         this.formats = formats;
-        this.settings = settings;
+        this.files = files;
         this.loader = loader;
+        this.lock = lock;
     }
 
     /**
@@ -71,7 +68,7 @@ public class ImportService implements JobHandler {
         }
         long earlier = jdbc.sql("""
                         select id from imports where kind = ? and sha256 = ? and coalesce(format_id, 0) = coalesce(?::bigint, 0)
-                            and status <> 'FAILED'""")
+                            and status not in ('FAILED', 'REMOVED')""")
                 .params(kind.name(), sha256, formatId).query(Long.class).single();
         return new Receipt(earlier, true);
     }
@@ -89,28 +86,25 @@ public class ImportService implements JobHandler {
 
     @Override
     public void run(Long importId) {
-        StoredFile file = jdbc.sql("select kind, format_id, content from imports where id = ?").param(importId)
-                .query((rs, i) -> new StoredFile(ImportKind.valueOf(rs.getString("kind")),
-                        rs.getObject("format_id", Long.class), rs.getBytes("content"))).single();
-        FileFormat format = file.formatId() == null ? FileFormat.standard(file.kind()) : formats.get(file.formatId());
-        Settings current = settings.get();
+        lock.share();
+        ImportKind kind = ImportKind.valueOf(jdbc.sql("select kind from imports where id = ?").param(importId).query(String.class).single());
         ParsedFile parsed;
         try {
-            parsed = FileParser.parse(file.content(), format.orCurrency(current.defaultCurrency()), current.businessZone());
+            parsed = files.parse(importId);
         } catch (FileProblem problem) {
             markFailed(importId, problem.getMessage());
             return;
         }
         List<Note> notes = new ArrayList<>(parsed.notes());
         long rejected = parsed.notes().stream().filter(note -> note.outcome() == ParsedFile.Outcome.REJECTED).count();
-        RecordLoader.Counts counts = loader.load(importId, RecordTable.of(file.kind()), parsed, notes);
+        RecordLoader.Counts counts = loader.load(importId, RecordTable.of(kind), parsed, notes);
         store(importId, notes);
         jdbc.sql("""
                         update imports set status = 'DONE', charset = ?, rows_new = ?, rows_known = ?, rows_completed = ?,
                             rows_conflicting = ?, rows_rejected = ?, ignored_columns = ?, without_payout_ids = ?, finished_at = clock_timestamp()
                         where id = ?""")
                 .params(parsed.charset(), counts.added(), counts.known(), counts.completed(), counts.conflicting(),
-                        rejected, parsed.ignoredColumns().toArray(String[]::new), file.kind() == ImportKind.PROCESSOR && !parsed.payoutIds(),
+                        rejected, parsed.ignoredColumns().toArray(String[]::new), kind == ImportKind.PROCESSOR && !parsed.payoutIds(),
                         importId).update();
         if (counts.changedAnything()) {
             jobs.requestReconciliation();

@@ -63,6 +63,10 @@ main > section { margin-top: 2.25rem; }
 /* Controls */
 button, .button { font: inherit; font-weight: 600; color: var(--accent); background: var(--sheet); border: 1px solid var(--accent); border-radius: 5px; padding: 0.42rem 0.9rem; cursor: pointer; text-decoration: none; white-space: nowrap; display: inline-block; }
 button:hover, .button:hover { background: var(--accent-soft); }
+button.danger { color: var(--attention); border-color: var(--attention); }
+button.danger:hover { background: var(--attention-soft); }
+.removal { margin-top: 2rem; }
+.removal summary { cursor: pointer; font-weight: 600; }
 .primary { background: var(--accent); color: #fff; }
 .primary:hover { background: #0a4537; }
 .quiet { border-color: transparent; color: var(--muted); font-weight: 400; padding-inline: 0; background: none; }

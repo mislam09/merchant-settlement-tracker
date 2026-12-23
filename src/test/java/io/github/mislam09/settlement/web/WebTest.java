@@ -168,6 +168,24 @@ class WebTest extends IntegrationTest {
     }
 
     @Test
+    void anImportCanBeRemovedOnceAndItsReviewItemsStillOpen() throws Exception {
+        importFile("p.csv", "payout_id,initiated_on,amount,currency\npo_7Hq2LmXc91,2026-12-01,150.00,USD\n");
+        long bank = importFile("b.csv", "booked_on,description,amount,currency\n2026-12-01,EXAMPLEPAY,150.00,USD\n2026-12-01,EXAMPLEPAY,99.00,USD\n").id();
+        long unexpected = openDiscrepancy("UNEXPECTED_DEPOSIT");
+        web.perform(get("/imports/" + bank).with(PAT)).andExpect(content().string(containsString("Remove this import")));
+        web.perform(post("/imports/" + bank + "/remove").with(PAT)).andExpect(status().isForbidden());
+        web.perform(post("/imports/" + bank + "/remove").with(PAT).with(csrf())).andExpect(flash().attributeExists("notice"));
+        web.perform(get("/imports/" + bank).with(PAT)).andExpect(content().string(containsString("Waiting to be removed")));
+        web.perform(get("/imports").with(PAT)).andExpect(content().string(containsString("Removing an import")));
+        web.perform(post("/imports/" + bank + "/remove").with(PAT).with(csrf())).andExpect(flash().attributeExists("problem"));
+        runJobs();
+        web.perform(get("/imports/" + bank).with(PAT)).andExpect(content().string(containsString("2 records were")))
+                .andExpect(content().string(not(containsString("Remove this import"))));
+        web.perform(get("/imports").with(PAT)).andExpect(content().string(containsString("Removed on")));
+        web.perform(get("/review/" + unexpected).with(PAT)).andExpect(status().isOk());
+    }
+
+    @Test
     void rejectsSettingsThatWouldBreakMatching() throws Exception {
         web.perform(post("/settings").with(PAT).with(csrf()).param("zone", "Mars/Base").param("settlementDays", "3").param("payoutDays", "5")
                 .param("saleWindowMinutes", "15").param("bankDescriptors", "").param("offlineTenders", "cash").param("holidays", "2026-12-25"))

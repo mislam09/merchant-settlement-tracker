@@ -11,7 +11,11 @@
     Uploaded by <span th:text="${import.uploadedBy()}"></span> on <span th:text="${@format.moment(import.uploadedAt())}"></span>.</p>
   <p th:if="${import.status() == 'QUEUED'}">Waiting to be imported.</p>
   <p class="problem" th:if="${import.status() == 'FAILED'}">Nothing was imported. <span th:text="${import.failure()}"></span></p>
-  <dl class="counts" th:if="${import.status() == 'DONE'}">
+  <p class="problem" th:if="${import.status() == 'DONE' and import.failure() != null}" th:text="${import.failure()}"></p>
+  <p th:if="${import.status() == 'REMOVING'}">Waiting to be removed.</p>
+  <p class="notice" th:if="${import.status() == 'REMOVED'}">Removed by <span th:text="${import.removedBy()}"></span> on <span th:text="${@format.moment(import.removedAt())}"></span>.
+    <span th:text="${import.removed() == 1 ? '1 record was' : import.removed() + ' records were'}"></span> deleted. What other files also contain has stayed. The counts below are from the time of the import.</p>
+  <dl class="counts" th:if="${import.status() == 'DONE' or import.status() == 'REMOVED'}">
     <div><dt>New</dt><dd th:text="${import.added()}"></dd></div>
     <div><dt>Already known</dt><dd th:text="${import.known()}"></dd></div>
     <div><dt>Completed</dt><dd th:text="${import.completed()}"></dd></div>
@@ -37,6 +41,12 @@
     </tbody>
   </table>
   </div>
+  <details class="removal" th:if="${import.status() == 'DONE'}">
+    <summary>Remove this import</summary>
+    <p>Use this if the file was the wrong one or was read in the wrong way. Everything will be as if it had never been imported: records that only
+      this file contains are deleted, values it filled in or replaced go back, and links by hand to deleted records end. The file itself is deleted too.</p>
+    <form method="post" th:action="@{/imports/{id}/remove(id=${import.id()})}"><button type="submit" class="danger">Remove it</button></form>
+  </details>
 </th:block>
 </body>
 </html>

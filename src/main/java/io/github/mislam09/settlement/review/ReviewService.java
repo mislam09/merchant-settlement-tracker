@@ -1,5 +1,6 @@
 package io.github.mislam09.settlement.review;
 
+import io.github.mislam09.settlement.db.LedgerLock;
 import io.github.mislam09.settlement.imports.ConflictStore;
 import io.github.mislam09.settlement.jobs.JobQueue;
 import io.github.mislam09.settlement.matching.DiscrepancyType;
@@ -36,8 +37,10 @@ public class ReviewService {
     private final RecordQueries records;
     private final ConflictStore conflicts;
     private final JobQueue jobs;
+    private final LedgerLock lock;
 
-    ReviewService(JdbcClient jdbc, RecordQueries records, ConflictStore conflicts, JobQueue jobs) {
+    ReviewService(JdbcClient jdbc, RecordQueries records, ConflictStore conflicts, JobQueue jobs, LedgerLock lock) {
+        this.lock = lock;
         this.jdbc = jdbc;
         this.records = records;
         this.conflicts = conflicts;
@@ -85,6 +88,7 @@ public class ReviewService {
     @Transactional
     public boolean useNewVersion(long id, String note, String user) {
         requireNote(note);
+        lock.share();
         Current current = lock(id);
         if (current.type() != DiscrepancyType.CONFLICTING_RECORD || current.status().equals("RESOLVED")) {
             throw new ReviewException("There is no newer version to use.");
@@ -101,10 +105,27 @@ public class ReviewService {
     }
 
     private boolean endLinksThatNoLongerHold(RecordRef changed, String user) {
-        List<Match> links = jdbc.sql("select leg, link_id from manual_link_records where active and record_kind = ? and record_id = ?")
+        return endThoseThatNoLongerHold(jdbc.sql("select leg, link_id from manual_link_records where active and record_kind = ? and record_id = ?")
                 .params(changed.kind().name(), changed.id())
-                .query((rs, i) -> new Match(Leg.valueOf(rs.getString(1)), rs.getLong(2))).list();
-        List<Match> broken = links.stream().filter(link -> obstacle(link.leg(), records.find(recordsOf(link.linkId()))).isPresent()).toList();
+                .query((rs, i) -> new Match(Leg.valueOf(rs.getString(1)), rs.getLong(2))).list(), user);
+    }
+
+    /** After records were taken away. */
+    void endDecisionsWithoutRecords(String user) {
+        endThoseThatNoLongerHold(jdbc.sql("select leg, id from manual_links where removed_at is null")
+                .query((rs, i) -> new Match(Leg.valueOf(rs.getString(1)), rs.getLong(2))).list(), user);
+        String exists = """
+                exists (select from sales where %1$s_kind = 'SALE' and id = %1$s_id) or exists (select from processor_entries where %1$s_kind = 'ENTRY' and id = %1$s_id)
+                or exists (select from payouts where %1$s_kind = 'PAYOUT' and id = %1$s_id) or exists (select from bank_lines where %1$s_kind = 'BANK_LINE' and id = %1$s_id)""";
+        jdbc.sql("delete from separations where not (" + exists.formatted("first") + ") or not (" + exists.formatted("second") + ")").update();
+    }
+
+    private boolean endThoseThatNoLongerHold(List<Match> links, String user) {
+        List<Match> broken = links.stream().filter(link -> {
+            List<RecordRef> linked = recordsOf(link.linkId());
+            List<RecordView> left = records.find(linked);
+            return left.size() < linked.size() || obstacle(link.leg(), left).isPresent();
+        }).toList();
         broken.forEach(link -> removeLink(link.linkId(), user));
         return !broken.isEmpty();
     }
@@ -137,6 +158,7 @@ public class ReviewService {
     @Transactional
     public void link(long discrepancyId, Leg leg, Collection<RecordRef> chosen, String note, String user) {
         requireNote(note);
+        lock.share();
         Set<RecordRef> refs = new TreeSet<>(chosen);
         List<RecordView> views = records.find(refs);
         if (views.size() != refs.size()) {
@@ -163,6 +185,7 @@ public class ReviewService {
     @Transactional
     public void breakMatch(long groupId, String note, String user) {
         requireNote(note);
+        lock.share();
         Match match = jdbc.sql("select leg, manual_link_id from match_groups where id = ?").param(groupId)
                 .query((rs, i) -> new Match(Leg.valueOf(rs.getString(1)), rs.getObject(2, Long.class))).optional()
                 .orElseThrow(() -> new ReviewException("This match no longer exists."));

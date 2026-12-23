@@ -24,10 +24,10 @@ public record FileFormat(Long id, ImportKind kind, String name, char delimiter, 
         return new FileFormat(null, kind, "Standard", ',', DecimalStyle.POINT, null, null, null, Map.of());
     }
 
-    /** This format, with a currency to fall back on if it names none itself. */
-    FileFormat orCurrency(String fallback) {
-        return defaultCurrency != null ? this
-                : new FileFormat(id, kind, name, delimiter, decimalStyle, datePattern, zone, fallback, columns);
+    /** This format, with a currency and a time zone to fall back on if it names none itself. */
+    FileFormat orElse(String fallbackCurrency, ZoneId fallbackZone) {
+        return new FileFormat(id, kind, name, delimiter, decimalStyle, datePattern, zone != null ? zone : fallbackZone,
+                defaultCurrency != null ? defaultCurrency : fallbackCurrency, columns);
     }
 
     /** Strict, so that 30 February is an error. Strict parsing needs "u" for the year, while people write "y". */

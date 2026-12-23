@@ -5,6 +5,8 @@ import io.github.mislam09.settlement.imports.FileFormatStore;
 import io.github.mislam09.settlement.imports.ImportQueries;
 import io.github.mislam09.settlement.imports.ImportQueries.NoteView;
 import io.github.mislam09.settlement.imports.ImportService;
+import io.github.mislam09.settlement.review.RemovalJob;
+import io.github.mislam09.settlement.review.ReviewException;
 import java.io.IOException;
 import java.security.Principal;
 import java.util.ArrayList;
@@ -28,11 +30,13 @@ class ImportController {
     private final ImportService service;
     private final ImportQueries queries;
     private final FileFormatStore formats;
+    private final RemovalJob removal;
 
-    ImportController(ImportService service, ImportQueries queries, FileFormatStore formats) {
+    ImportController(ImportService service, ImportQueries queries, FileFormatStore formats, RemovalJob removal) {
         this.service = service;
         this.queries = queries;
         this.formats = formats;
+        this.removal = removal;
     }
 
     @GetMapping("/imports")
@@ -83,6 +87,17 @@ class ImportController {
         model.addAttribute("import", queries.find(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND)));
         model.addAttribute("notes", queries.notes(id));
         return "import";
+    }
+
+    @PostMapping("/imports/{id}/remove")
+    String remove(@PathVariable long id, Principal user, RedirectAttributes redirect) {
+        try {
+            removal.request(id, user.getName());
+            redirect.addFlashAttribute("notice", "The import is being removed.");
+        } catch (ReviewException e) {
+            redirect.addFlashAttribute("problem", e.getMessage());
+        }
+        return "redirect:/imports/" + id;
     }
 
     @GetMapping("/imports/{id}/notes.csv")

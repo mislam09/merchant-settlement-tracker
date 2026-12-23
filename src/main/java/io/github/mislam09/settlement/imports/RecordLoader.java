@@ -33,8 +33,14 @@ class RecordLoader {
 
     /** @param notes receives one note for each row that conflicts or repeats an earlier row of the file */
     Counts load(long importId, RecordTable table, ParsedFile file, List<Note> notes) {
-        stage(table, file.rows());
+        Counts counts = apply(importId, table, file, notes);
         recordCoverage(importId, table);
+        return counts;
+    }
+
+    /** Does the same without noting which dates the file covers. The rows may be a part of the file. */
+    Counts apply(long importId, RecordTable table, ParsedFile file, List<Note> notes) {
+        stage(table, file.rows());
         int added = insertNew(importId, table);
         classifyOthers(importId, table);
         int completed = fillBlanks(table);
@@ -56,6 +62,7 @@ class RecordLoader {
     }
 
     private void stage(RecordTable table, List<ParsedRow> rows) {
+        jdbc.execute("drop table if exists pg_temp.staged");
         jdbc.execute("create temporary table staged (line_no integer, external_id text, outcome text, "
                 + each(table, ", ", c -> c.name() + " " + c.type()) + ") on commit drop");
         bulk.copy("staged", "line_no, external_id, " + each(table, ", ", Column::name),

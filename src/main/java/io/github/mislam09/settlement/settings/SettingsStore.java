@@ -1,5 +1,6 @@
 package io.github.mislam09.settlement.settings;
 
+import io.github.mislam09.settlement.db.LedgerLock;
 import io.github.mislam09.settlement.jobs.JobQueue;
 import java.sql.Array;
 import java.sql.Date;
@@ -17,10 +18,12 @@ public class SettingsStore {
 
     private final JdbcClient jdbc;
     private final JobQueue jobs;
+    private final LedgerLock lock;
 
-    SettingsStore(JdbcClient jdbc, JobQueue jobs) {
+    SettingsStore(JdbcClient jdbc, JobQueue jobs, LedgerLock lock) {
         this.jdbc = jdbc;
         this.jobs = jobs;
+        this.lock = lock;
     }
 
     public Settings get() {
@@ -33,6 +36,8 @@ public class SettingsStore {
     /** Saves the settings, moves timestamps to their date in the new zone, and reconciles again. */
     @Transactional
     public void update(Settings settings) {
+        // An import that is under way still uses the old zone, so its records must be there before the dates are moved.
+        lock.own();
         jdbc.sql("""
                         update settings set business_zone = ?, default_currency = ?, settlement_days = ?, payout_days = ?, sale_window_minutes = ?,
                             bank_descriptors = ?, offline_tenders = ?, holidays = ?::date[]""")

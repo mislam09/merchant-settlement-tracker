@@ -52,6 +52,9 @@ Importing a file twice, or a file that overlaps an earlier one, adds nothing twi
 stay two lines. If a known id comes back with other contents, the recorded version stays and the difference goes to
 review. Bad rows are listed with their line number and reason, and the rest of the file is imported.
 
+An import can be removed again, for example if the file was read with the wrong date pattern. Everything is then as if the
+file had never been sent. Records that other files also contain stay, with the decisions about them.
+
 **Match.** The strongest evidence wins, and every match records why it was made:
 
 1. a link made by a person

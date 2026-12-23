@@ -33,6 +33,8 @@
       <td class="day" th:text="${@format.moment(import.uploadedAt())}"></td>
       <td th:if="${import.status() == 'QUEUED'}" colspan="5">Waiting</td>
       <td th:if="${import.status() == 'FAILED'}" colspan="5"><span class="state bad">Failed</span> <span th:text="${import.failure()}"></span></td>
+      <td th:if="${import.status() == 'REMOVING'}" colspan="5">Waiting to be removed</td>
+      <td th:if="${import.status() == 'REMOVED'}" colspan="5">Removed on <span th:text="${@format.moment(import.removedAt())}"></span></td>
       <th:block th:if="${import.status() == 'DONE'}">
         <td class="number" th:text="${import.added()}"></td><td class="number" th:text="${import.known()}"></td><td class="number" th:text="${import.completed()}"></td>
         <td class="number" th:classappend="${import.conflicting() > 0 ? 'attention' : ''}" th:text="${import.conflicting()}"></td>
