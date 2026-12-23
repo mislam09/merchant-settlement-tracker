@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('Settings', ~{::content})}">
+<body>
+<th:block th:fragment="content">
+  <h1>Settings</h1>
+  <p class="lead">These rules decide what counts as a match and what counts as late. Saving reconciles everything again. <a th:href="@{/formats}">File formats</a> are set separately.</p>
+  <form class="stack wide" method="post" th:action="@{/settings}">
+    <label>Words that mark a bank line as coming from the processor
+      <input name="bankDescriptors" th:value="${#strings.listJoin(settings.bankDescriptors(), ', ')}" aria-describedby="words">
+      <small id="words">Separate several with commas. Capitals, spaces and punctuation do not matter. If this is empty, every credit on the statement is taken for a payout.</small></label>
+    <label>Business days until a payout reaches the bank
+      <input name="settlementDays" type="number" min="0" max="15" required th:value="${settings.settlementDays()}"></label>
+    <label>Business days until the processor pays out a charge
+      <input name="payoutDays" type="number" min="0" max="60" required th:value="${settings.payoutDays()}"></label>
+    <label>Minutes between a sale and its charge, when the charge has no order number
+      <input name="saleWindowMinutes" type="number" min="0" max="1440" required th:value="${settings.saleWindowMinutes()}"></label>
+    <label>Tenders that the processor never sees
+      <input name="offlineTenders" th:value="${#strings.listJoin(settings.offlineTenders(), ', ')}"></label>
+    <label>Time zone of the business
+      <input name="zone" required th:value="${settings.businessZone()}" aria-describedby="zone">
+      <small id="zone">A name such as America/Chicago. It decides on which date a sale falls.</small></label>
+    <label>Bank holidays
+      <textarea name="holidays" rows="6" th:text="${#strings.listJoin(settings.holidays(), ', ')}" aria-describedby="holidays"></textarea>
+      <small id="holidays">Dates such as 2026-12-25. Weekends are never business days. The list starts with the Federal Reserve's holidays for 2026 and 2027.</small></label>
+    <button type="submit" class="primary">Save and reconcile</button>
+  </form>
+</th:block>
+</body>
+</html>

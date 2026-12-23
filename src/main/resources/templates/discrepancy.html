@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page(${item.type().title()}, ~{::content})}">
+<body>
+<th:block th:fragment="content">
+  <p class="crumb"><a th:href="@{/review}">Review</a></p>
+  <div class="title">
+    <h1 th:text="${item.type().title()}">Deposit smaller than the payout</h1>
+    <span class="state" th:attr="data-status=${item.status()}" th:text="${#strings.capitalize(#strings.toLowerCase(item.status()))}">Open</span>
+  </div>
+  <p class="lead" th:text="${item.reason()}"></p>
+
+  <dl class="balance">
+    <div><dt th:text="${sides.expected()}">The processor says</dt><dd th:text="${item.expected() == null ? 'nothing' : @format.money(item.expected())}">500.00 USD</dd></div>
+    <div><dt th:text="${sides.actual()}">The bank says</dt><dd th:text="${item.actual() == null ? 'nothing' : @format.money(item.actual())}">475.00 USD</dd></div>
+    <div th:class="${item.difference() == null or item.difference().minor() != 0 ? 'difference' : null}"><dt>Difference</dt><dd th:text="${item.difference() == null ? 'not comparable' : @format.signed(item.difference())}">−25.00 USD</dd></div>
+  </dl>
+
+  <section class="evidence" aria-label="Evidence">
+    <div>
+      <h2 th:text="${sides.expected()}">The processor says</h2>
+      <th:block th:replace="~{fragments :: records(${detail.expected()}, 'No record on this side.')}"></th:block>
+    </div>
+    <div>
+      <h2 th:text="${sides.actual()}">The bank says</h2>
+      <th:block th:replace="~{fragments :: records(${detail.actual()}, 'No record on this side.')}"></th:block>
+    </div>
+  </section>
+
+  <section th:if="${item.type().name() == 'CONFLICTING_RECORD' and item.status() != 'RESOLVED'}">
+    <h2>Which version is right?</h2>
+    <p>Accepting below keeps the recorded version. To correct the record instead, use the new one.</p>
+    <form class="stack" method="post" th:action="@{/review/{id}/use-new-version(id=${item.id()})}">
+      <label>Note <textarea name="note" rows="2" maxlength="1000" required></textarea></label>
+      <button type="submit">Use the new version</button>
+    </form>
+  </section>
+
+  <th:block th:unless="${item.type().family() == 'Ambiguous'}"><th:block th:replace="~{discrepancy :: accept}"></th:block></th:block>
+
+  <section th:if="${detail.canLink()}">
+    <h2>Link by hand</h2>
+    <p>Tick the records that belong together. If their amounts differ, the difference stays in review.</p>
+    <form method="post" th:action="@{/review/{id}/link(id=${item.id()})}">
+      <input type="hidden" name="leg" th:value="${item.leg()}">
+      <div class="evidence">
+        <fieldset>
+          <legend th:text="${linkSides.expected()}">Payouts</legend>
+          <th:block th:each="record : ${detail.expected().shown()}" th:if="${detail.linkable().contains(record.ref())}"><th:block th:replace="~{discrepancy :: choice(${record}, ${item.type().family() != 'Ambiguous'})}"></th:block></th:block>
+          <th:block th:each="record : ${detail.otherExpected()}"><th:block th:replace="~{discrepancy :: choice(${record}, false)}"></th:block></th:block>
+          <p class="empty" th:if="${detail.expected().total() == 0 and detail.otherExpected().isEmpty()}">No unsettled record in this currency.</p>
+          <p class="hint" th:if="${detail.expected().total() > detail.expected().shown().size()}">Only the records shown here can be ticked.</p>
+        </fieldset>
+        <fieldset>
+          <legend th:text="${linkSides.actual()}">Bank lines</legend>
+          <th:block th:each="record : ${detail.actual().shown()}" th:if="${detail.linkable().contains(record.ref())}"><th:block th:replace="~{discrepancy :: choice(${record}, ${item.type().family() != 'Ambiguous'})}"></th:block></th:block>
+          <th:block th:each="record : ${detail.otherActual()}"><th:block th:replace="~{discrepancy :: choice(${record}, false)}"></th:block></th:block>
+          <p class="empty" th:if="${detail.actual().total() == 0 and detail.otherActual().isEmpty()}">No unsettled record in this currency.</p>
+        </fieldset>
+      </div>
+      <div class="stack">
+        <label>Note <textarea name="note" rows="2" maxlength="1000" required></textarea></label>
+        <button type="submit">Link the ticked records</button>
+      </div>
+    </form>
+  </section>
+
+  <section th:if="${detail.handLinkedGroup()}">
+    <h2>Linked by hand</h2>
+    <p>These records were linked by a person. <a th:href="@{/matches/{id}(id=${detail.handLinkedGroup()})}">See or remove the link</a>.</p>
+  </section>
+
+  <th:block th:if="${item.type().family() == 'Ambiguous'}"><th:block th:replace="~{discrepancy :: accept}"></th:block></th:block>
+
+  <section th:if="${item.status() == 'ACCEPTED'}">
+    <h2>Reopen</h2>
+    <form class="stack" method="post" th:action="@{/review/{id}/reopen(id=${item.id()})}">
+      <label>Reason <textarea name="note" rows="2" maxlength="1000" required></textarea></label>
+      <button type="submit">Reopen</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>History</h2>
+    <p class="empty" th:if="${detail.events().isEmpty()}">No decisions yet.</p>
+    <ol class="history" th:unless="${detail.events().isEmpty()}">
+      <li th:each="event : ${detail.events()}">
+        <strong th:text="${#strings.capitalize(#strings.toLowerCase(event.action()))}">Accepted</strong>
+        by <span th:text="${event.actor()}">owner</span>,
+        <time th:datetime="${event.at()}" th:text="${@format.moment(event.at())}"></time>
+        <p th:text="${event.note()}"></p>
+      </li>
+    </ol>
+  </section>
+</th:block>
+
+<section th:fragment="accept" th:if="${item.status() == 'OPEN'}">
+  <h2>Accept with an explanation</h2>
+  <p>Accept a difference you can explain, such as a bank fee or a write-off. It leaves the open balance and appears in the report as accepted.
+    It opens again if the records behind it change.</p>
+  <form class="stack" method="post" th:action="@{/review/{id}/accept(id=${item.id()})}">
+    <input type="hidden" name="seen" th:value="${item.fingerprint()}">
+    <label>Explanation <textarea name="note" rows="2" maxlength="1000" required></textarea></label>
+    <button type="submit" class="primary">Accept</button>
+  </form>
+</section>
+
+<th:block th:fragment="choice(record, ticked)">
+  <label class="choice">
+    <input type="checkbox" name="record" th:value="${record.ref()}" th:checked="${ticked}">
+    <span><span class="figure" th:text="${@format.money(record.amount())}"></span>
+      <span th:text="${@format.day(record.date())}"></span><span th:if="${record.time()}" th:text="', ' + ${@format.clock(record.time())}"></span>
+      <span class="id" th:if="${record.externalId()}" th:text="${record.externalId()}"></span>
+      <small th:each="fact : ${record.facts()}" th:if="${fact.name() == 'Description' or fact.name() == 'Reference' or fact.name() == 'Order' or fact.name() == 'Bank reference' or fact.name() == 'Note'}" th:text="${fact.value()}"></small></span>
+  </label>
+</th:block>
+</body>
+</html>

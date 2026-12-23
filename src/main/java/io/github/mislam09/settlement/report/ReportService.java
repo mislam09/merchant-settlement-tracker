@@ -12,7 +12,9 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -218,7 +220,7 @@ public class ReportService {
                         group by d.type order by d.type""")
                 .param("to", to).param("leg", leg.name()).param("currency", currency)
                 .query(rs -> {
-                    lines.add(line("In review: " + DiscrepancyType.valueOf(rs.getString("type")).title().toLowerCase(java.util.Locale.ROOT),
+                    lines.add(line("In review: " + DiscrepancyType.valueOf(rs.getString("type")).title().toLowerCase(Locale.ROOT),
                             rs.getBigDecimal("amount").longValueExact(), currency));
                 });
         return lines;
@@ -233,7 +235,7 @@ public class ReportService {
                 .params(currency, from, to)
                 .query((rs, i) -> new RuleCount(rs.getString("leg").equals("SETTLEMENT"), MatchRule.valueOf(rs.getString("rule")),
                         rs.getInt("groups"), new Money(rs.getBigDecimal("amount").longValueExact(), currency)))
-                .list().stream().sorted(java.util.Comparator.comparing(RuleCount::rule)).toList();
+                .list().stream().sorted(Comparator.comparing(RuleCount::rule)).toList();
     }
 
     private LeftOut leftOut(String sql, String currency, LocalDate from, LocalDate to) {

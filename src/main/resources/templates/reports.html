@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('Reports', ~{::content})}">
+<body>
+<th:block th:fragment="content">
+  <h1>Reports</h1>
+  <p class="lead">One statement per month and currency: what was open, what happened, and what is still open.</p>
+  <div class="blank" th:if="${periods.isEmpty()}">
+    <h2>No months yet</h2>
+    <p>A month appears here once a record from it has been imported.</p>
+    <a class="button primary" th:href="@{/imports}">Import files</a>
+  </div>
+  <div class="scroll" th:unless="${periods.isEmpty()}" tabindex="0" role="region" aria-label="Months">
+  <table class="narrow">
+    <thead><tr><th scope="col">Month</th><th scope="col">Currency</th><th scope="col" class="number">In review</th><th scope="col" class="number">Accepted</th></tr></thead>
+    <tbody>
+    <tr th:each="period : ${periods}">
+      <td><a th:href="@{/reports/{month}/{currency}(month=${period.month()}, currency=${period.currency()})}" th:text="${@format.month(period.month())}">December 2026</a></td>
+      <td th:text="${period.currency()}">USD</td>
+      <td class="number" th:classappend="${period.open() > 0 ? 'attention' : ''}" th:text="${period.open()}"></td>
+      <td class="number" th:text="${period.accepted()}"></td>
+    </tr>
+    </tbody>
+  </table>
+  </div>
+</th:block>
+</body>
+</html>

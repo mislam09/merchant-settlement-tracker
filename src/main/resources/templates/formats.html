@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('File formats', ~{::content})}">
+<body>
+<th:block th:fragment="content">
+  <p class="crumb"><a th:href="@{/settings}">Settings</a></p>
+  <h1>File formats</h1>
+  <p class="lead">Describe a file whose columns, dates or decimals differ from what is recognised by itself. A saved format does not change, so an import can always be traced to the rules it was read with.</p>
+  <ul class="plain" th:unless="${formats.isEmpty()}">
+    <li th:each="format : ${formats}"><strong th:text="${format.name()}"></strong>, <span th:text="${#strings.toLowerCase(format.kind().label())}"></span></li>
+  </ul>
+  <nav class="tabs" aria-label="Kind of file">
+    <a th:each="k : ${kinds}" th:href="@{/formats(kind=${k})}" th:attr="aria-current=${k == kind ? 'true' : null}" th:text="${k.label()}"></a>
+  </nav>
+  <form class="stack wide" method="post" th:action="@{/formats}">
+    <input type="hidden" name="kind" th:value="${kind}">
+    <label>Name of the format <input name="name" required maxlength="80"></label>
+    <div class="row">
+      <label>Columns are separated by
+        <select name="delimiter"><option value=",">comma</option><option value=";">semicolon</option><option value="tab">tab</option><option value="|">vertical bar</option></select></label>
+      <label>Amounts look like
+        <select name="decimalStyle"><option value="POINT">1,234.56</option><option value="COMMA">1.234,56</option></select></label>
+      <label>Currency, if there is no column for it <input name="defaultCurrency" maxlength="3" size="4"></label>
+    </div>
+    <div class="row">
+      <label>Date pattern <input name="datePattern" aria-describedby="pattern"><small id="pattern">For example MM/dd/yyyy or dd.MM.yyyy HH:mm. Leave empty for 2026-12-01.</small></label>
+      <label>Time zone of the times <input name="zone" aria-describedby="tz"><small id="tz">Leave empty for the time zone of the business.</small></label>
+    </div>
+    <fieldset>
+      <legend>Column names</legend>
+      <p class="hint">Leave a field empty to look for its usual names.</p>
+      <label class="column" th:each="field : ${kind.fields()}">
+        <span><span th:text="${field.label()}"></span><em th:if="${kind.required().contains(field)}"> (needed)</em></span>
+        <input th:name="'column.' + ${field.name()}" th:placeholder="${field.knownNames().get(0)}">
+      </label>
+    </fieldset>
+    <button type="submit" class="primary">Save format</button>
+  </form>
+</th:block>
+</body>
+</html>

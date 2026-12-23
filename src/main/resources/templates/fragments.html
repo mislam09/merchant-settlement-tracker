@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<th:block th:fragment="record(record)">
+  <article class="record">
+    <header>
+      <span class="kind" th:text="${record.label()}">Sale</span>
+      <strong class="id" th:if="${record.externalId()}" th:text="${record.externalId()}">1001</strong>
+      <span class="figure" th:text="${@format.money(record.amount())}">45.00 USD</span>
+    </header>
+    <dl>
+      <div><dt>Date</dt><dd><span th:text="${@format.day(record.date())}"></span><span th:if="${record.time()}" th:text="', ' + ${@format.clock(record.time())}"></span></dd></div>
+      <div th:each="fact : ${record.facts()}"><dt th:text="${fact.name()}">Fee</dt><dd th:text="${fact.value()}">1.61</dd></div>
+      <div><dt>From</dt><dd><a th:href="@{/imports/{id}(id=${record.importId()})}" th:text="${record.filename()}">sales.csv</a>, line <span th:text="${record.line()}">2</span></dd></div>
+    </dl>
+  </article>
+</th:block>
+
+<th:block th:fragment="records(records, nothing)">
+  <p class="empty" th:if="${records.total() == 0}" th:text="${nothing}">Nothing</p>
+  <th:block th:each="record : ${records.shown()}">
+    <th:block th:replace="~{fragments :: record(${record})}"></th:block>
+  </th:block>
+  <p class="hint" th:if="${records.total() > records.shown().size()}"
+     th:text="'Showing ' + ${records.shown().size()} + ' of ' + ${@format.count(records.total(), 'record')} + '.'"></p>
+</th:block>
+
+<nav class="pages" aria-label="Pages" th:fragment="pages(page, link)" th:if="${page.number() > 1 or page.hasNext()}">
+  <a th:if="${page.number() > 1}" th:href="${link} + (${page.number()} - 1)" rel="prev">Newer</a>
+  <span th:text="'Page ' + ${page.number()}">Page 1</span>
+  <a th:if="${page.hasNext()}" th:href="${link} + (${page.number()} + 1)" rel="next">Older</a>
+</nav>
+
+</body>
+</html>

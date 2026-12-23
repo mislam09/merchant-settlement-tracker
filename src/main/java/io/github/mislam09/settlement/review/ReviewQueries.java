@@ -35,6 +35,11 @@ public class ReviewQueries {
 
     /** Any field may be null, which means no restriction. */
     public record Filter(String status, String family, String currency, YearMonth month, String text) {
+
+        /** Whether anything besides the status restricts the list. */
+        public boolean isNarrowed() {
+            return family != null || currency != null || month != null || text != null;
+        }
     }
 
     public record Item(long id, DiscrepancyType type, Leg leg, String status, String reason, Money expected, Money actual,

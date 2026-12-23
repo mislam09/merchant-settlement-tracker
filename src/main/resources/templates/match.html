@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('Match', ~{::content})}">
+<body>
+<th:block th:fragment="content">
+  <p class="crumb"><a th:href="@{/matches(leg=${group.leg()})}">Matches</a></p>
+  <h1 th:text="${group.rule().label()}">Same reference</h1>
+  <p class="lead" th:text="${group.reason()}"></p>
+  <p th:if="${detail.linkNote()}">Note: <span th:text="${detail.linkNote()}"></span></p>
+  <dl class="balance">
+    <div><dt th:text="${sides.expected()}"></dt><dd th:text="${@format.money(group.expected())}"></dd></div>
+    <div><dt th:text="${sides.actual()}"></dt><dd th:text="${@format.money(group.actual())}"></dd></div>
+    <div><dt>Difference</dt><dd th:text="${@format.signed(group.actual().minus(group.expected()))}"></dd></div>
+  </dl>
+  <section class="evidence" aria-label="Records">
+    <div><h2 th:text="${sides.expected()}"></h2><th:block th:replace="~{fragments :: records(${detail.expected()}, 'No record on this side.')}"></th:block></div>
+    <div><h2 th:text="${sides.actual()}"></h2><th:block th:replace="~{fragments :: records(${detail.actual()}, 'No record on this side.')}"></th:block></div>
+  </section>
+  <section th:if="${detail.expected().total() > 0 and detail.actual().total() > 0}">
+    <h2 th:text="${group.manualLinkId() == null ? 'Undo this match' : 'Remove this link'}">Undo this match</h2>
+    <p th:if="${group.manualLinkId() == null}">These records will not be matched automatically again. You can still link them by hand.</p>
+    <p th:unless="${group.manualLinkId() == null}">The automatic rules will look at these records again.</p>
+    <form class="stack" method="post" th:action="@{/matches/{id}/break(id=${group.id()})}">
+      <input type="hidden" name="leg" th:value="${group.leg()}">
+      <label>Reason <textarea name="note" rows="2" maxlength="1000" required></textarea></label>
+      <button type="submit" th:text="${group.manualLinkId() == null ? 'Undo match' : 'Remove link'}">Undo match</button>
+    </form>
+  </section>
+</th:block>
+</body>
+</html>

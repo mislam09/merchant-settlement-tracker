@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('Imports', ~{::content})}">
+<body>
+<th:block th:fragment="content">
+  <h1>Imports</h1>
+  <form class="upload" method="post" enctype="multipart/form-data" th:action="@{/imports}">
+    <label>CSV files
+      <input type="file" name="files" accept=".csv,text/csv,text/plain" multiple required>
+    </label>
+    <label>File format
+      <select name="format">
+        <option value="">Recognise by column names</option>
+        <option th:each="format : ${formats}" th:value="${format.id()}" th:text="${format.name()} + ' (' + ${format.kind().label()} + ')'"></option>
+      </select>
+    </label>
+    <button type="submit" class="primary">Import</button>
+    <p class="hint">Sales, processor entries, payouts and bank statements. Importing the same file or an overlapping one again does not add anything twice.
+      <a th:href="@{/formats}">Describe another file format</a></p>
+  </form>
+
+  <div class="blank" th:if="${imports.isEmpty()}">
+    <h2>No files yet</h2>
+    <p>Start with one month of all four files. The order does not matter.</p>
+  </div>
+  <div class="scroll" th:unless="${imports.isEmpty()}" tabindex="0" role="region" aria-label="Imported files">
+  <table>
+    <thead><tr><th scope="col">File</th><th scope="col">Imported</th><th scope="col" class="number">New</th><th scope="col" class="number">Already known</th>
+      <th scope="col" class="number">Completed</th><th scope="col" class="number">Conflicting</th><th scope="col" class="number">Rejected</th></tr></thead>
+    <tbody>
+    <tr th:each="import : ${imports}">
+      <td><a th:href="@{/imports/{id}(id=${import.id()})}" th:text="${import.filename()}">sales.csv</a>
+        <p class="why" th:text="${import.kind().label()}">Sales</p></td>
+      <td class="day" th:text="${@format.moment(import.uploadedAt())}"></td>
+      <td th:if="${import.status() == 'QUEUED'}" colspan="5">Waiting</td>
+      <td th:if="${import.status() == 'FAILED'}" colspan="5"><span class="state bad">Failed</span> <span th:text="${import.failure()}"></span></td>
+      <th:block th:if="${import.status() == 'DONE'}">
+        <td class="number" th:text="${import.added()}"></td><td class="number" th:text="${import.known()}"></td><td class="number" th:text="${import.completed()}"></td>
+        <td class="number" th:classappend="${import.conflicting() > 0 ? 'attention' : ''}" th:text="${import.conflicting()}"></td>
+        <td class="number" th:classappend="${import.rejected() > 0 ? 'attention' : ''}" th:text="${import.rejected()}"></td>
+      </th:block>
+    </tr>
+    </tbody>
+  </table>
+  </div>
+</th:block>
+</body>
+</html>

@@ -2,6 +2,7 @@ package io.github.mislam09.settlement.money;
 
 import java.math.BigDecimal;
 import java.util.Currency;
+import java.util.Locale;
 
 /**
  * An amount in the minor units of one currency. The scale comes from ISO 4217, so 500 minor units
@@ -67,7 +68,7 @@ public record Money(long minor, String currency) {
 
     /** Digits with thousands separators and a leading minus, without the currency code. */
     public String format() {
-        return String.format(java.util.Locale.ROOT, "%,." + exponent(currency) + "f", toDecimal());
+        return String.format(Locale.ROOT, "%,." + exponent(currency) + "f", toDecimal());
     }
 
     private void requireSameCurrency(Money other) {

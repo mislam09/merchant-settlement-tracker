@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page(${title}, ~{::content})}">
+<body>
+<th:block th:fragment="content">
+  <p class="crumb"><a th:href="@{/reports}">Reports</a></p>
+  <div class="title">
+    <h1 th:text="${title}">December 2026, USD</h1>
+    <a class="button" th:href="@{/reports/{month}/{currency}.csv(month=${report.month()}, currency=${report.currency()})}">Export CSV</a>
+  </div>
+  <p class="lead" th:if="${report.reconciledAt()}">Reconciled on <span th:text="${@format.moment(report.reconciledAt())}"></span>.
+    <strong th:if="${report.pending()}">New data is being processed, so these figures will change.</strong></p>
+
+  <div class="statements">
+    <section th:replace="~{report :: statement('Processor to bank', 'What the processor owes and what reached the bank', ${report.settlement()})}"></section>
+    <section th:replace="~{report :: statement('Sales to processor', 'What was sold by card and what was charged', ${report.sales()})}"></section>
+  </div>
+
+  <section>
+    <h2>In review and accepted</h2>
+    <p class="empty" th:if="${items.isEmpty()}">Nothing from this month needs an explanation.</p>
+    <div class="scroll" th:unless="${items.isEmpty()}" tabindex="0" role="region" aria-label="Discrepancies of this month">
+    <table class="queue">
+      <thead><tr><th scope="col">Date</th><th scope="col">Problem</th><th scope="col">Status</th><th scope="col" class="number">Expected</th><th scope="col" class="number">Actual</th><th scope="col" class="number">Difference</th></tr></thead>
+      <tbody>
+      <tr th:each="item : ${items}">
+        <td class="day" th:text="${@format.day(item.date())}"></td>
+        <td><a class="problem-title" th:href="@{/review/{id}(id=${item.id()})}"><span class="mark" th:attr="data-family=${item.type().family()}" aria-hidden="true"></span><span th:text="${item.type().title()}"></span></a></td>
+        <td th:text="${item.status() == 'OPEN' ? 'In review' : 'Accepted'}"></td>
+        <td class="number" th:text="${item.expected() == null ? '–' : @format.money(item.expected())}"></td>
+        <td class="number" th:text="${item.actual() == null ? '–' : @format.money(item.actual())}"></td>
+        <td class="number strong" th:text="${item.difference() == null ? 'not comparable' : @format.signed(item.difference())}"></td>
+      </tr>
+      </tbody>
+    </table>
+    </div>
+  </section>
+
+  <section class="facts">
+    <div>
+      <h2>How records were matched</h2>
+      <p class="empty" th:if="${report.matches().isEmpty()}">Nothing was matched in this month.</p>
+      <table th:unless="${report.matches().isEmpty()}">
+        <thead><tr><th scope="col">Rule</th><th scope="col">Part</th><th scope="col" class="number">Matches</th><th scope="col" class="number">Amount</th></tr></thead>
+        <tbody><tr th:each="row : ${report.matches()}">
+          <td><a th:href="@{/matches(leg=${row.settlement() ? 'SETTLEMENT' : 'SALES'}, rule=${row.rule()})}" th:text="${row.rule().label()}"></a></td>
+          <td th:text="${row.settlement() ? 'Deposits' : 'Charges'}"></td>
+          <td class="number" th:text="${row.groups()}"></td><td class="number" th:text="${@format.amount(row.amount())}"></td></tr></tbody>
+      </table>
+    </div>
+    <div>
+      <h2>Left out on purpose</h2>
+      <p>Sales not paid through the processor: <strong th:text="${report.offlineSales().count()}"></strong>, <span th:text="${@format.money(report.offlineSales().amount())}"></span></p>
+      <p>Bank lines not from the processor: <strong th:text="${report.otherBankLines().count()}"></strong>, <span th:text="${@format.money(report.otherBankLines().amount())}"></span></p>
+      <th:block th:if="${report.feeRate()}">
+        <h2>Cost of accepting cards</h2>
+        <p>Fees were <strong th:text="${report.feeRate()}"></strong> of gross charges: <span th:text="${@format.money(report.fees())}"></span> on <span th:text="${@format.money(report.grossCharges())}"></span>.</p>
+      </th:block>
+    </div>
+  </section>
+</th:block>
+
+<section class="statement" th:fragment="statement(heading, about, statement)">
+  <h2 th:text="${heading}">Processor to bank</h2>
+  <p class="hint" th:text="${about}"></p>
+  <table>
+    <tbody>
+    <tr class="total"><th scope="row">Opening unreconciled</th><td class="number" th:text="${@format.amount(statement.opening())}"></td></tr>
+    <tr th:each="line : ${statement.activity()}"><th scope="row" th:text="${line.label()}"></th><td class="number" th:text="${@format.amount(line.amount())}"></td></tr>
+    <tr class="total"><th scope="row">Closing unreconciled</th><td class="number" th:text="${@format.amount(statement.closing())}"></td></tr>
+    </tbody>
+    <tbody class="explained">
+    <tr><th scope="row" colspan="2">Which is</th></tr>
+    <tr th:each="line : ${statement.explained()}"><th scope="row" th:text="${line.label()}"></th><td class="number" th:text="${@format.amount(line.amount())}"></td></tr>
+    <tr th:if="${statement.explained().isEmpty()}"><th scope="row">Nothing left open</th><td class="number" th:text="${@format.amount(statement.openItems())}"></td></tr>
+    </tbody>
+  </table>
+  <p class="ties" th:if="${statement.tiesOut()}">Ties out. The open items add up to the closing balance.</p>
+  <p class="problem" th:unless="${statement.tiesOut()}">Out of balance by <span th:text="${@format.money(statement.outOfBalance())}"></span>.
+    Some imported records have not been reconciled yet.</p>
+</section>
+</body>
+</html>

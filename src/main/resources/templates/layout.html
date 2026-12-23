@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:fragment="page(title, content)">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title th:text="${title} + ' – Settlement Tracker'">Settlement Tracker</title>
+  <link rel="icon" type="image/svg+xml" th:href="@{/icon.svg}">
+  <link rel="stylesheet" th:href="@{/app.css}">
+  <script th:src="@{/app.js}" defer></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+  <a class="brand" th:href="@{/review}">Settlement Tracker</a>
+  <nav aria-label="Main">
+    <a th:href="@{/review}" th:attr="aria-current=${#strings.startsWith(path, '/review') ? 'page' : null}">Review</a>
+    <a th:href="@{/matches}" th:attr="aria-current=${#strings.startsWith(path, '/matches') ? 'page' : null}">Matches</a>
+    <a th:href="@{/imports}" th:attr="aria-current=${#strings.startsWith(path, '/imports') ? 'page' : null}">Imports</a>
+    <a th:href="@{/reports}" th:attr="aria-current=${#strings.startsWith(path, '/reports') ? 'page' : null}">Reports</a>
+    <a th:href="@{/settings}" th:attr="aria-current=${#strings.startsWith(path, '/settings') or #strings.startsWith(path, '/formats') ? 'page' : null}">Settings</a>
+  </nav>
+  <form class="sign-out" th:action="@{/logout}" method="post">
+    <button type="submit" class="quiet">Sign out</button>
+  </form>
+</header>
+<p class="work" role="status" th:if="${jobs != null and jobs.busy()}" data-busy>
+  <span data-busy-text th:text="${jobs.message()} + '…'">Reconciling…</span>
+  <a th:href="${path}">Reload</a>
+</p>
+<main id="content">
+  <p class="notice" role="status" th:if="${notice}" th:text="${notice}"></p>
+  <p class="problem" role="alert" th:if="${problem}" th:text="${problem}"></p>
+  <div class="problem" role="alert" th:if="${jobs != null and jobs.reconcileError() != null}">
+    <p>The last reconciliation stopped, so the figures here may be out of date. <span th:text="${jobs.reconcileError()}"></span></p>
+    <form th:action="@{/reconcile}" method="post"><button type="submit">Run it again</button></form>
+  </div>
+  <th:block th:replace="${content}"></th:block>
+</main>
+</body>
+</html>

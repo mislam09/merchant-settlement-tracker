@@ -2,6 +2,7 @@ package io.github.mislam09.settlement.report;
 
 import io.github.mislam09.settlement.matching.MatchRule;
 import io.github.mislam09.settlement.money.Money;
+import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.util.List;
@@ -43,6 +44,6 @@ public record PeriodReport(YearMonth month, String currency, Statement settlemen
         if (grossCharges.minor() == 0) {
             return null;
         }
-        return fees.toDecimal().movePointRight(2).divide(grossCharges.toDecimal(), 2, java.math.RoundingMode.HALF_UP) + "%";
+        return fees.toDecimal().movePointRight(2).divide(grossCharges.toDecimal(), 2, RoundingMode.HALF_UP) + "%";
     }
 }

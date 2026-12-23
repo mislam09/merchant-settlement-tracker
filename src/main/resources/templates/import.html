@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page(${import.filename()}, ~{::content})}">
+<body>
+<th:block th:fragment="content">
+  <p class="crumb"><a th:href="@{/imports}">Imports</a></p>
+  <div class="title">
+    <h1 th:text="${import.filename()}">sales.csv</h1>
+    <a class="button" th:if="${!notes.isEmpty()}" th:href="@{/imports/{id}/notes.csv(id=${import.id()})}">Export rows</a>
+  </div>
+  <p class="lead"><span th:text="${import.kind().label()}">Sales</span>, <span th:text="${import.format()}">Standard</span> format<span th:if="${import.charset()}" th:text="', ' + ${import.charset()}"></span>.
+    Uploaded by <span th:text="${import.uploadedBy()}"></span> on <span th:text="${@format.moment(import.uploadedAt())}"></span>.</p>
+  <p th:if="${import.status() == 'QUEUED'}">Waiting to be imported.</p>
+  <p class="problem" th:if="${import.status() == 'FAILED'}">Nothing was imported. <span th:text="${import.failure()}"></span></p>
+  <dl class="counts" th:if="${import.status() == 'DONE'}">
+    <div><dt>New</dt><dd th:text="${import.added()}"></dd></div>
+    <div><dt>Already known</dt><dd th:text="${import.known()}"></dd></div>
+    <div><dt>Completed</dt><dd th:text="${import.completed()}"></dd></div>
+    <div><dt>Conflicting</dt><dd th:text="${import.conflicting()}"></dd></div>
+    <div><dt>Rejected</dt><dd th:text="${import.rejected()}"></dd></div>
+  </dl>
+  <p class="hint" th:if="${import.completed() > 0}">Completed rows filled in something that was blank before, such as a payout id.</p>
+  <p class="hint" th:if="${import.conflicting() > 0}">Conflicting rows were not applied. Each different version is an item in <a th:href="@{/review(family='Inconsistent')}">review</a>.</p>
+  <h2 th:if="${import.status() == 'DONE'}">Rows that need attention</h2>
+  <p class="empty" th:if="${notes.isEmpty() and import.status() == 'DONE'}">Every row was read.</p>
+  <div class="scroll" th:unless="${notes.isEmpty()}" tabindex="0" role="region" aria-label="Rows that need attention">
+  <table>
+    <thead><tr><th scope="col" class="number">Line</th><th scope="col">Outcome</th><th scope="col">Reason</th></tr></thead>
+    <tbody>
+    <tr th:each="note : ${notes}">
+      <td class="number" th:text="${note.line()}">12</td>
+      <td th:text="${#strings.capitalize(#strings.toLowerCase(note.outcome()))}">Rejected</td>
+      <td><span th:text="${note.message()}"></span><code class="raw" th:if="${note.raw()}" th:text="${note.raw()}"></code></td>
+    </tr>
+    </tbody>
+  </table>
+  </div>
+</th:block>
+</body>
+</html>

@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('Matches', ~{::content})}">
+<body>
+<th:block th:fragment="content">
+  <h1>Matches</h1>
+  <p class="lead">What was put together, and why. Open a match to see its records or to undo it.</p>
+  <nav class="tabs" aria-label="Part">
+    <a th:href="@{/matches(leg='SETTLEMENT')}" th:attr="aria-current=${leg.name() == 'SETTLEMENT' ? 'true' : null}">Payouts and deposits</a>
+    <a th:href="@{/matches(leg='SALES')}" th:attr="aria-current=${leg.name() == 'SALES' ? 'true' : null}">Sales and charges</a>
+  </nav>
+  <div class="blank" th:if="${rules.isEmpty()}">
+    <h2>No matches yet</h2>
+    <p>Matches appear after both sides have been imported.</p>
+  </div>
+  <ul class="families" aria-label="Rules" th:unless="${rules.isEmpty()}">
+    <li><a th:href="@{/matches(leg=${leg})}" th:attr="aria-current=${rule == null ? 'true' : null}">All rules</a></li>
+    <li th:each="entry : ${rules}">
+      <a th:href="@{/matches(leg=${leg}, rule=${entry.key})}" th:attr="aria-current=${entry.key == rule ? 'true' : null}">
+        <span th:text="${entry.key.label()}">Same reference</span> <strong th:text="${entry.value}">10</strong></a>
+    </li>
+  </ul>
+  <div class="scroll" th:if="${page.total() > 0}" tabindex="0" role="region" aria-label="Matches">
+  <table>
+    <caption th:text="${@format.count(page.total(), 'match')}">10 matches</caption>
+    <thead><tr><th scope="col">Date</th><th scope="col">Why</th><th scope="col" class="number" th:text="${sides.expected()}"></th><th scope="col" class="number" th:text="${sides.actual()}"></th></tr></thead>
+    <tbody>
+    <tr th:each="group : ${page.items()}">
+      <td class="day" th:text="${@format.day(group.date())}"></td>
+      <td><a th:href="@{/matches/{id}(id=${group.id()})}" th:text="${group.rule().label()}">Same reference</a>
+        <span class="state" th:if="${group.state().name() == 'DISCREPANT'}">In review</span>
+        <p class="why" th:text="${group.reason()}"></p></td>
+      <td class="number" th:text="${@format.money(group.expected())}"></td>
+      <td class="number" th:text="${@format.money(group.actual())}"></td>
+    </tr>
+    </tbody>
+  </table>
+  </div>
+  <nav th:replace="~{fragments :: pages(${page}, @{/matches(leg=${leg}, rule=${rule})} + '&amp;page=')}"></nav>
+</th:block>
+</body>
+</html>

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in – Settlement Tracker</title>
+  <link rel="icon" type="image/svg+xml" th:href="@{/icon.svg}">
+  <link rel="stylesheet" th:href="@{/app.css}">
+</head>
+<body class="sign-in">
+<main>
+  <h1>Settlement Tracker</h1>
+  <p class="lead">What you sold, what the processor paid out, and what reached the bank.</p>
+  <p class="problem" role="alert" th:if="${param.error}">The name or the password is wrong.</p>
+  <p class="notice" role="status" th:if="${param.out}">You are signed out.</p>
+  <form th:action="@{/login}" method="post" class="stack">
+    <label>Name <input name="username" autocomplete="username" autofocus required></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <button type="submit" class="primary">Sign in</button>
+  </form>
+  <p class="hint">The account is set when the application starts. If no password was set, it is in the application's log.</p>
+</main>
+</body>
+</html>

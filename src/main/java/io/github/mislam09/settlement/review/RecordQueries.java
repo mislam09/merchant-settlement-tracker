@@ -17,6 +17,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Collectors;
@@ -28,7 +29,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class RecordQueries {
 
-    private static final int CANDIDATES = 8;
+    private static final int CANDIDATES = 6;
+    private static final int CANDIDATE_DAYS = 31;
 
     private final JdbcClient jdbc;
     private final SettingsStore settings;
@@ -43,7 +45,7 @@ public class RecordQueries {
         return refs.stream().collect(Collectors.groupingBy(RecordRef::kind)).entrySet().stream()
                 .flatMap(byKind -> select(byKind.getKey(), "r.id = any(?)", "", zone,
                         (Object) byKind.getValue().stream().map(RecordRef::id).toArray(Long[]::new)).stream())
-                .sorted((a, b) -> a.ref().compareTo(b.ref())).toList();
+                .sorted(Comparator.comparing(RecordView::date).thenComparing(RecordView::ref)).toList();
     }
 
     public List<RecordView> ofGroup(long groupId) {
@@ -65,9 +67,9 @@ public class RecordQueries {
             case SALE, BANK_LINE -> "r.amount_minor";
         };
         String where = "r.currency = ? and not (r.id = any(?)) and coalesce(g.state, 'WAITING') <> 'MATCHED'"
-                + " and g.manual_link_id is null" + (kind == RecordKind.ENTRY ? " and r.type = 'CHARGE'" : "");
+                + " and g.manual_link_id is null and abs(" + dateColumn(kind) + " - ?::date) <= " + CANDIDATE_DAYS + (kind == RecordKind.ENTRY ? " and r.type = 'CHARGE'" : "");
         return select(kind, where, " order by abs(" + amount + " - ?), abs(" + dateColumn(kind) + " - ?::date), r.id limit " + CANDIDATES,
-                settings.get().businessZone(), near.currency(), excluded, near.minor(), date);
+                settings.get().businessZone(), near.currency(), excluded, date, near.minor(), date);
     }
 
     private static String dateColumn(RecordKind kind) {

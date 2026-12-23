@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('Review', ~{::content})}">
+<body>
+<th:block th:fragment="content">
+  <div class="title">
+    <h1>Review</h1>
+    <a class="button" th:if="${page.total() > 0}"
+       th:href="@{/review.csv(status=${status}, family=${filter.family()}, currency=${filter.currency()}, month=${filter.month()}, text=${filter.text()})}">Export CSV</a>
+  </div>
+
+  <ul class="families" aria-label="Open problems by kind">
+    <li th:each="family : ${families}">
+      <a th:href="@{/review(family=${family.key})}" th:attr="aria-current=${family.key == filter.family() ? 'true' : null}">
+        <span class="mark" th:attr="data-family=${family.key}" aria-hidden="true"></span>
+        <span th:text="${family.key}">Missing</span>
+        <strong th:text="${family.value}">0</strong>
+      </a>
+    </li>
+  </ul>
+
+  <form class="filters" method="get" th:action="@{/review}" role="search">
+    <label>Status
+      <select name="status">
+        <option value="OPEN" th:selected="${status == 'OPEN'}">Open</option>
+        <option value="ACCEPTED" th:selected="${status == 'ACCEPTED'}">Accepted</option>
+        <option value="RESOLVED" th:selected="${status == 'RESOLVED'}">Resolved</option>
+        <option value="ALL" th:selected="${status == 'ALL'}">All</option>
+      </select>
+    </label>
+    <label>Kind
+      <select name="family">
+        <option value="">All kinds</option>
+        <option th:each="family : ${families}" th:value="${family.key}" th:text="${family.key}" th:selected="${family.key == filter.family()}"></option>
+      </select>
+    </label>
+    <label>Month
+      <select name="month">
+        <option value="">All months</option>
+        <option th:each="month : ${months}" th:value="${month}" th:text="${@format.month(month)}" th:selected="${month == filter.month()}"></option>
+      </select>
+    </label>
+    <label>Currency
+      <select name="currency">
+        <option value="">All</option>
+        <option th:each="currency : ${currencies}" th:value="${currency}" th:text="${currency}" th:selected="${currency == filter.currency()}"></option>
+      </select>
+    </label>
+    <label class="grow">Order, charge, payout or bank text
+      <input type="search" name="text" th:value="${filter.text()}">
+    </label>
+    <button type="submit">Filter</button>
+    <a th:if="${filter.narrowed or status != 'OPEN'}" th:href="@{/review}">Clear</a>
+  </form>
+
+  <div class="blank" th:if="${page.total() == 0}">
+    <th:block th:if="${months.isEmpty()}">
+      <h2>Nothing to review yet</h2>
+      <p>Import your sales, the processor's entries and payouts, and your bank statement. What does not add up is listed here.</p>
+      <a class="button primary" th:href="@{/imports}">Import files</a>
+    </th:block>
+    <th:block th:unless="${months.isEmpty()}">
+      <h2 th:text="${status == 'OPEN' and !filter.narrowed ? 'Everything is explained' : 'Nothing matches this filter'}"></h2>
+      <p>Accepted and resolved items can be found with the status filter.</p>
+    </th:block>
+  </div>
+
+  <div class="scroll" th:if="${page.total() > 0}" tabindex="0" role="region" aria-label="Discrepancies">
+  <table class="queue">
+    <caption th:text="${@format.count(page.total(), 'item')}">12 items</caption>
+    <thead>
+    <tr><th scope="col">Date</th><th scope="col">Problem</th><th scope="col" class="number">Expected</th><th scope="col" class="number">Actual</th><th scope="col" class="number">Difference</th></tr>
+    </thead>
+    <tbody>
+    <tr th:each="item : ${page.items()}">
+      <td class="day" th:text="${@format.day(item.date())}">Thu 3 Dec 2026</td>
+      <td>
+        <a class="problem-title" th:href="@{/review/{id}(id=${item.id()})}">
+          <span class="mark" th:attr="data-family=${item.type().family()}" aria-hidden="true"></span><span th:text="${item.type().title()}">Deposit smaller than the payout</span></a>
+        <span class="state" th:if="${item.status() != 'OPEN'}" th:text="${#strings.capitalize(#strings.toLowerCase(item.status()))}">Accepted</span>
+        <p class="why" th:text="${item.reason()}"></p>
+      </td>
+      <td class="number" th:text="${item.expected() == null ? '–' : @format.money(item.expected())}">500.00 USD</td>
+      <td class="number" th:text="${item.actual() == null ? '–' : @format.money(item.actual())}">475.00 USD</td>
+      <td class="number strong" th:text="${item.difference() == null ? 'not comparable' : @format.signed(item.difference())}">−25.00 USD</td>
+    </tr>
+    </tbody>
+  </table>
+  </div>
+  <nav th:replace="~{fragments :: pages(${page}, @{/review(status=${status}, family=${filter.family()}, currency=${filter.currency()}, month=${filter.month()}, text=${filter.text()})} + '&amp;page=')}"></nav>
+</th:block>
+</body>
+</html>
