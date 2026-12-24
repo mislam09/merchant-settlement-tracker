@@ -238,6 +238,16 @@ class WebTest extends IntegrationTest {
         assertThat(jdbc.queryForObject("select default_currency from settings", String.class)).isEqualTo(saved);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"UTC+9", "+05:30", "GMT-3", "Z"})
+    void refusesATimeZoneThatIsNotAName(String zone) throws Exception {
+        importFile("s.csv", "order_id,sold_at,amount,currency\n1001,2026-12-01T02:00:00Z,45.00,USD\n");
+        web.perform(post("/settings").with(PAT).with(csrf()).param("zone", zone).param("settlementDays", "3").param("payoutDays", "5")
+                .param("saleWindowMinutes", "15")).andExpect(flash().attribute("problem", containsString("America/Chicago")));
+        assertThat(jdbc.queryForObject("select business_zone from settings", String.class)).isEqualTo("America/Chicago");
+        assertThat(jdbc.queryForObject("select sold_on::text from sales", String.class)).isEqualTo("2026-11-30");
+    }
+
     private static MockMultipartFile file(String name, String content) throws IOException {
         return new MockMultipartFile("files", name, "text/csv", content.getBytes(StandardCharsets.UTF_8));
     }

@@ -3,6 +3,7 @@ package io.github.mislam09.settlement.reconciliation;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.mislam09.settlement.IntegrationTest;
+import io.github.mislam09.settlement.imports.ConflictStore;
 import io.github.mislam09.settlement.imports.ImportQueries.CoveredDates;
 import io.github.mislam09.settlement.matching.DateRange;
 import io.github.mislam09.settlement.settings.Settings;
@@ -28,6 +29,8 @@ class CoverageTest extends IntegrationTest {
 
     @Autowired
     private SettingsStore settings;
+    @Autowired
+    private ConflictStore conflicts;
 
     @Test
     void aPayoutIsMissingOnlyIfAStatementCoversTheDaysItShouldHaveArrived() {
@@ -129,6 +132,37 @@ class CoverageTest extends IntegrationTest {
         settings.update(new Settings(ZoneId.of("Europe/Berlin"), now.defaultCurrency(), now.settlementDays(), now.payoutDays(), now.saleWindowMinutes(),
                 now.bankDescriptors(), now.offlineTenders(), now.holidays()));
         assertThat(importQueries.coveredDates().getFirst().periods()).containsExactly(range("2026-12-02", "2026-12-20"));
+    }
+
+    @Test
+    void aNewTimeZoneAlsoMovesTheDatesOfVersionsThatConflict() {
+        String sales = "order_id,sold_at,amount,currency\n1001,2026-11-05T02:00:00Z,";
+        importFile("a.csv", sales + "50.00,USD\n");
+        importFile("b.csv", sales + "55.00,USD\n");
+        inZone("Europe/Berlin");
+        assertThat(jdbc.queryForObject("select reason from discrepancies where type = 'CONFLICTING_RECORD'", String.class))
+                .contains("amount was 50.00 USD and is now 55.00 USD").doesNotContain("date was");
+        conflicts.useIncoming(jdbc.queryForObject("select id from record_conflicts", Long.class));
+        assertThat(jdbc.queryForObject("select sold_on::text from sales", String.class)).isEqualTo("2026-11-05");
+    }
+
+    /** Dates were not moved before, so an older database can hold one version twice. */
+    @Test
+    void aNewTimeZoneDoesNotFailOnVersionsThatDifferOnlyInAnOldDate() {
+        String sales = "order_id,sold_at,amount,currency\n1001,2026-11-05T02:00:00Z,";
+        importFile("a.csv", sales + "50.00,USD\n");
+        importFile("b.csv", sales + "55.00,USD\n");
+        jdbc.update("insert into record_conflicts (kind, external_id, import_id, line_no, incoming) "
+                + "select kind, external_id, import_id, line_no, jsonb_set(incoming, '{sold_on}', '\"2026-11-05\"') from record_conflicts");
+        inZone("Europe/Berlin");
+        assertThat(count("record_conflicts")).isEqualTo(2);
+    }
+
+    private void inZone(String zone) {
+        Settings old = settings.get();
+        settings.update(new Settings(ZoneId.of(zone), old.defaultCurrency(), old.settlementDays(), old.payoutDays(), old.saleWindowMinutes(),
+                old.bankDescriptors(), old.offlineTenders(), old.holidays()));
+        runJobs();
     }
 
     @Test

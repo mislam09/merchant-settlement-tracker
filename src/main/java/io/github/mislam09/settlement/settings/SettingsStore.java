@@ -33,9 +33,19 @@ public class SettingsStore {
                 texts(rs.getArray("offline_tenders")), dates(rs.getArray("holidays")))).single();
     }
 
-    /** Saves the settings, moves timestamps to their date in the new zone, and reconciles again. */
+    /**
+     * Saves the settings, moves timestamps to their date in the new zone, and reconciles again.
+     *
+     * @throws IllegalArgumentException if the zone is not a name that both Java and PostgreSQL know. An offset such as
+     *                                  UTC+9 is ahead of UTC for one and behind it for the other.
+     */
     @Transactional
     public void update(Settings settings) {
+        String zone = settings.businessZone().getId();
+        if (!ZoneId.getAvailableZoneIds().contains(zone)
+                || !jdbc.sql("select exists (select from pg_timezone_names where name = ?)").param(zone).query(Boolean.class).single()) {
+            throw new IllegalArgumentException("Give the time zone by name, such as America/Chicago.");
+        }
         // An import that is under way still uses the old zone, so its records must be there before the dates are moved.
         lock.own();
         jdbc.sql("""
@@ -58,7 +68,18 @@ public class SettingsStore {
                         update import_coverage set first_on = (first_at at time zone :zone)::date, last_on = (last_at at time zone :zone)::date
                         where first_at is not null""")
                 .param("zone", settings.businessZone().getId()).update();
+        moveConflictingVersions("sold_at", "sold_on", zone);
+        moveConflictingVersions("occurred_at", "occurred_on", zone);
         jobs.requestReconciliation();
+    }
+
+    /** Two versions that differ only in a date from an earlier zone would become the same one, so those stay as they are. */
+    private void moveConflictingVersions(String time, String date, String zone) {
+        jdbc.sql("""
+                        update record_conflicts c set incoming = jsonb_set(incoming, array[:date], to_jsonb(((incoming ->> :time)::timestamptz at time zone :zone)::date))
+                        where incoming ->> :time is not null and not exists (select from record_conflicts other where other.id <> c.id
+                            and other.kind = c.kind and other.external_id = c.external_id and other.incoming - :date = c.incoming - :date)""")
+                .param("time", time).param("date", date).param("zone", zone).update();
     }
 
     private static List<String> texts(Array array) throws SQLException {
