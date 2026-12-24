@@ -136,6 +136,7 @@ There is no TLS and no limit on sign-in attempts. If others should reach it, put
   identical line, the second is taken for a repeat.
 - An uploaded file may have up to 25 MB, and the files of one upload up to 200 MB together.
 - Each reconciliation reads the whole ledger, so its time grows with the total number of records. See the numbers below.
+  With the 1 GB that `compose.yaml` allows, about 1.7 million sales were too many. Raise `mem_limit` for a ledger of that size.
 
 ## Development
 
