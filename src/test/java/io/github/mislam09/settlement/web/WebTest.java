@@ -242,6 +242,20 @@ class WebTest extends IntegrationTest {
     }
 
     @Test
+    void theCountsOfAReportLeadToTheMatchesBehindThem() throws Exception {
+        importFile("p.csv", "payout_id,initiated_on,amount,currency\npo_7Hq2LmXc91,2026-11-10,45.00,USD\npo_9Kd4RtYw33,2026-12-10,46.00,USD\npo_3Zx8VbNm55,2026-12-10,47.00,EUR\n");
+        importFile("b.csv", "booked_on,description,amount,currency\n2026-11-12,EXAMPLEPAY PO_7HQ2LMXC91,45.00,USD\n2026-12-11,EXAMPLEPAY PO_9KD4RTYW33,46.00,USD\n"
+                + "2026-12-11,EXAMPLEPAY PO_3ZX8VBNM55,47.00,EUR\n");
+        web.perform(get("/reports/2026-12/USD").with(PAT)).andExpect(content().string(
+                containsString("/matches?leg=SETTLEMENT&amp;rule=REFERENCE&amp;month=2026-12&amp;currency=USD")));
+        web.perform(get("/matches?leg=SETTLEMENT&rule=REFERENCE&month=2026-12&currency=USD").with(PAT))
+                .andExpect(content().string(containsString("1 match<"))).andExpect(content().string(containsString("46.00 USD")))
+                .andExpect(content().string(not(containsString("45.00 USD")))).andExpect(content().string(not(containsString("47.00 EUR"))))
+                .andExpect(content().string(containsString("December 2026, USD")));
+        web.perform(get("/matches?leg=SETTLEMENT&rule=REFERENCE").with(PAT)).andExpect(content().string(containsString("3 matches")));
+    }
+
+    @Test
     void saysWhichVersionOfARecordIsInUse() throws Exception {
         importFile("a.csv", "order_id,sold_at,amount,currency\n1001,2026-12-01,45.00,USD\n");
         importFile("b.csv", "order_id,sold_at,amount,currency\n1001,2026-12-01,55.00,USD\n");

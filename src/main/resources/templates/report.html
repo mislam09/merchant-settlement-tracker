@@ -42,7 +42,7 @@
       <table th:unless="${report.matches().isEmpty()}">
         <thead><tr><th scope="col">Rule</th><th scope="col">Part</th><th scope="col" class="number">Matches</th><th scope="col" class="number">Amount</th></tr></thead>
         <tbody><tr th:each="row : ${report.matches()}">
-          <td><a th:href="@{/matches(leg=${row.settlement() ? 'SETTLEMENT' : 'SALES'}, rule=${row.rule()})}" th:text="${row.rule().label()}"></a></td>
+          <td><a th:href="@{/matches(leg=${row.settlement() ? 'SETTLEMENT' : 'SALES'}, rule=${row.rule()}, month=${report.month()}, currency=${report.currency()})}" th:text="${row.rule().label()}"></a></td>
           <td th:text="${row.settlement() ? 'Deposits' : 'Charges'}"></td>
           <td class="number" th:text="${row.groups()}"></td><td class="number" th:text="${@format.amount(row.amount())}"></td></tr></tbody>
       </table>

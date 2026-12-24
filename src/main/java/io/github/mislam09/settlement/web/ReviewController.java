@@ -168,11 +168,14 @@ class ReviewController {
 
     @GetMapping("/matches")
     String matches(@RequestParam(defaultValue = "SETTLEMENT") Leg leg, @RequestParam(required = false) MatchRule rule,
+                   @RequestParam(required = false) YearMonth month, @RequestParam(required = false) String currency,
                    @RequestParam(defaultValue = "1") int page, Model model) {
         model.addAttribute("leg", leg);
         model.addAttribute("rule", rule);
-        model.addAttribute("rules", queries.matchesByRule(leg));
-        model.addAttribute("page", queries.matches(leg, rule, Math.max(page, 1)));
+        model.addAttribute("rules", queries.matchesByRule(leg, month, currency));
+        model.addAttribute("month", month);
+        model.addAttribute("currency", currency);
+        model.addAttribute("page", queries.matches(leg, rule, month, currency, Math.max(page, 1)));
         model.addAttribute("sides", Sides.of(leg));
         return "matches";
     }

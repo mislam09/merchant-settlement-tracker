@@ -202,19 +202,41 @@ public class ReviewQueries {
             from match_groups g join match_members m on m.group_id = g.id""";
 
     /** Groups in which something was matched, newest first. */
-    public Page<Group> matches(Leg leg, MatchRule rule, int page) {
-        String where = " where g.leg = ? and g.rule <> 'UNMATCHED' and (?::text is null or g.rule = ?)";
-        String ruleName = rule == null ? null : rule.name();
-        long total = jdbc.sql("select count(*) from match_groups g" + where).params(leg.name(), ruleName, ruleName)
-                .query(Long.class).single();
-        List<Group> groups = jdbc.sql(GROUPS + where + " group by g.id order by g.latest_on desc, g.id desc limit ? offset ?")
-                .params(leg.name(), ruleName, ruleName, PAGE_SIZE, (page - 1L) * PAGE_SIZE).query(ReviewQueries::group).list();
+    public Page<Group> matches(Leg leg, MatchRule rule, YearMonth month, String currency, int page) {
+        Conditions where = matched(leg, rule, month, currency);
+        long total = jdbc.sql("select count(*) from match_groups g" + where.sql()).params(where.params()).query(Long.class).single();
+        List<Object> params = new ArrayList<>(where.params());
+        params.add(PAGE_SIZE);
+        params.add((page - 1L) * PAGE_SIZE);
+        List<Group> groups = jdbc.sql(GROUPS + where.sql() + " group by g.id order by g.latest_on desc, g.id desc limit ? offset ?")
+                .params(params).query(ReviewQueries::group).list();
         return new Page<>(groups, page, total);
     }
 
-    public Map<MatchRule, Integer> matchesByRule(Leg leg) {
+    /** A match counts in the month of its last record, as in the report. */
+    private static Conditions matched(Leg leg, MatchRule rule, YearMonth month, String currency) {
+        List<String> clauses = new ArrayList<>(List.of("g.leg = ?", "g.rule <> 'UNMATCHED'"));
+        List<Object> params = new ArrayList<>(List.of(leg.name()));
+        if (rule != null) {
+            clauses.add("g.rule = ?");
+            params.add(rule.name());
+        }
+        if (month != null) {
+            clauses.add("g.latest_on >= ? and g.latest_on < ?");
+            params.add(month.atDay(1));
+            params.add(month.plusMonths(1).atDay(1));
+        }
+        if (currency != null) {
+            clauses.add("g.currency = ?");
+            params.add(currency);
+        }
+        return new Conditions(" where " + String.join(" and ", clauses), params);
+    }
+
+    public Map<MatchRule, Integer> matchesByRule(Leg leg, YearMonth month, String currency) {
         Map<MatchRule, Integer> counts = new TreeMap<>();
-        jdbc.sql("select rule, count(*) as n from match_groups where leg = ? and rule <> 'UNMATCHED' group by rule").param(leg.name())
+        Conditions where = matched(leg, null, month, currency);
+        jdbc.sql("select g.rule, count(*) as n from match_groups g" + where.sql() + " group by g.rule").params(where.params())
                 .query(rs -> {
                     counts.put(MatchRule.valueOf(rs.getString("rule")), rs.getInt("n"));
                 });
