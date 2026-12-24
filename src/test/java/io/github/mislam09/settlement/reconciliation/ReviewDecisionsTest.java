@@ -173,6 +173,9 @@ class ReviewDecisionsTest extends IntegrationTest {
         review.breakMatch(group, "Another processor's money", "pat");
         runJobs();
         assertThat(openTypes()).containsExactly("MISSING_DEPOSIT", "UNEXPECTED_DEPOSIT");
+        assertThat(jdbc.queryForList("select reason from discrepancies where status = 'OPEN' order by type", String.class)).satisfiesExactly(
+                missing -> assertThat(missing).contains("A match with the bank line of 2026-12-03 over 150.00 USD was undone by hand.").doesNotContain("has no line for it"),
+                unexpected -> assertThat(unexpected).contains("A match with payout po_7Hq2LmXc91 was undone by hand.").doesNotContain("no open payout"));
         jobs.requestReconciliation();
         runJobs();
         assertThat(openTypes()).containsExactly("MISSING_DEPOSIT", "UNEXPECTED_DEPOSIT");

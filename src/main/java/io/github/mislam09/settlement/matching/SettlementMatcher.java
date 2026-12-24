@@ -21,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -84,6 +85,7 @@ final class SettlementMatcher {
     private final Map<String, List<DateRange>> unexplainedArrivals = new HashMap<>();
     /** Currencies in which some entries come from a file without payout ids. */
     private final Set<String> withoutPayoutIds;
+    private final Map<RecordRef, Set<RecordRef>> undone = new HashMap<>();
     private final Map<String, Periods> processorCovered = new HashMap<>();
     private final Map<String, Periods> entriesCovered = new HashMap<>();
     private final Map<String, Periods> payoutsCovered = new HashMap<>();
@@ -95,6 +97,10 @@ final class SettlementMatcher {
         this.results = results;
         this.payouts = withoutBareNames(ledger);
         this.withoutPayoutIds = ledger.entries().stream().filter(entry -> !entry.payoutKnown()).map(Entry::currency).collect(Collectors.toSet());
+        for (Separation pair : ledger.separations()) {
+            undone.computeIfAbsent(pair.first(), ref -> new HashSet<>()).add(pair.second());
+            undone.computeIfAbsent(pair.second(), ref -> new HashSet<>()).add(pair.first());
+        }
         buildBatches();
     }
 
@@ -586,11 +592,12 @@ final class SettlementMatcher {
             Optional<DateRange> covered = bank.beyond(due, due);
             state = covered.isPresent() ? State.DISCREPANT : State.WAITING;
             String statement = "The imported " + batch.currency() + " bank statement covers ";
+            String undoneMatches = undoneMatches(batch);
             reason = "Payout " + batch.payout().payoutId() + " was due at the bank by " + due + ". "
                     + (bank.isEmpty() ? "No " + batch.currency() + " bank statement has been imported yet."
-                    : covered.map(range -> statement + range + " and has no line for it." + (rules.calendar().plus(batch.date(), 1)
+                    : covered.map(range -> statement + range + " and has no " + (undoneMatches.isEmpty() ? "" : "other ") + "line for it." + (rules.calendar().plus(batch.date(), 1)
                             .isBefore(range.first()) ? " It may have arrived before " + range.first() + ", when the statement starts." : ""))
-                            .orElseGet(() -> statement + bank + ", which leaves " + due + " open."));
+                            .orElseGet(() -> statement + bank + ", which leaves " + due + " open.")) + undoneMatches;
             if (covered.isPresent()) {
                 results.add(discrepancy(DiscrepancyType.MISSING_DEPOSIT, Leg.SETTLEMENT, batch.key(),
                         reason + notes.getOrDefault(batch, ""), expected, null, batch.refs(), List.of(),
@@ -622,11 +629,13 @@ final class SettlementMatcher {
         String reason;
         if (covered.isPresent()) {
             LocalDate first = covered.get().first();
-            reason = (deposit.hits().isEmpty() ? naming(line) + " names no payout, and no open payout of this amount fits the date."
+            String undoneMatches = undoneMatches(deposit);
+            reason = (deposit.hits().isEmpty() ? naming(line) + " names no payout, and no " + (undoneMatches.isEmpty() ? "" : "other ")
+                    + "open payout of this amount fits the date."
                     : "Its reference fits a payout that is settled by another line, separated by hand or outside the window.")
                     + (line.date().isAfter(rules.calendar().plus(first, rules.settlementDays())) ? ""
                     : " It may settle a payout from before " + first + ", when the processor records start.")
-                    + notes.getOrDefault(deposit, "");
+                    + undoneMatches + notes.getOrDefault(deposit, "");
             results.add(discrepancy(DiscrepancyType.UNEXPECTED_DEPOSIT, Leg.SETTLEMENT, groupKey(deposit), reason, null,
                     line.amount(), List.of(), List.of(line.ref()),
                     List.of(new Effect(groupKey(deposit), line.amount().negated(), line.date())), line.date()));
@@ -754,6 +763,22 @@ final class SettlementMatcher {
     private boolean separated(Batch batch, Deposit deposit) {
         return batch.refs().stream()
                 .anyMatch(ref -> ledger.separations().contains(new Separation(ref, deposit.line().ref())));
+    }
+
+    private String undoneMatches(Batch batch) {
+        Set<RecordRef> partners = batch.refs().stream().flatMap(ref -> undone.getOrDefault(ref, Set.of()).stream()).collect(Collectors.toSet());
+        return partners.isEmpty() ? "" : describeUndone(ledger.bankLines().stream().filter(line -> partners.contains(line.ref()))
+                .map(line -> "the bank line of " + line.date() + " over " + line.amount()));
+    }
+
+    private String undoneMatches(Deposit deposit) {
+        return describeUndone(undone.getOrDefault(deposit.line().ref(), Set.of()).stream().map(batchByRecord::get)
+                .filter(Objects::nonNull).map(Batch::describe));
+    }
+
+    private static String describeUndone(Stream<String> partners) {
+        String names = partners.distinct().sorted().collect(Collectors.joining(" and "));
+        return names.isEmpty() ? "" : " A match with " + names + " was undone by hand.";
     }
 
     private static MatchGroup single(Deposit deposit, State state, String reason) {
