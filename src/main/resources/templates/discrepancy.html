@@ -8,6 +8,8 @@
     <span class="state" th:attr="data-status=${item.status()}" th:text="${#strings.capitalize(#strings.toLowerCase(item.status()))}">Open</span>
   </div>
   <p class="lead" th:text="${item.reason()}"></p>
+  <p th:if="${item.type().name() == 'CONFLICTING_RECORD' and item.status() != 'RESOLVED'}">The recorded version is still in use.</p>
+  <p th:each="event : ${detail.events()}" th:if="${event.action() == 'REPLACED'}">The new version was put into use on <span th:text="${@format.moment(event.at())}"></span>.</p>
 
   <dl class="balance">
     <div><dt th:text="${sides.expected()}">The processor says</dt><dd th:text="${item.expected() == null ? 'nothing' : @format.money(item.expected())}">500.00 USD</dd></div>

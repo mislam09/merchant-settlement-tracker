@@ -37,7 +37,7 @@ public final class Reconciler {
         Leg leg = conflict.record().kind() == RecordKind.SALE || conflict.record().kind() == RecordKind.ENTRY
                 ? Leg.SALES : Leg.SETTLEMENT;
         String reason = "Line " + conflict.line() + " of " + conflict.filename() + " repeats id " + conflict.externalId()
-                + " with different contents: " + conflict.changes() + ". The recorded version is still in use.";
+                + " with different contents: " + conflict.changes() + ".";
         return discrepancy(DiscrepancyType.CONFLICTING_RECORD, leg, "conflict:" + conflict.id(), reason,
                 conflict.recorded(), conflict.incoming(), List.of(conflict.record()), List.of(), List.of(), conflict.date());
     }

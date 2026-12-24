@@ -239,6 +239,19 @@ class WebTest extends IntegrationTest {
     }
 
     @Test
+    void saysWhichVersionOfARecordIsInUse() throws Exception {
+        importFile("a.csv", "order_id,sold_at,amount,currency\n1001,2026-12-01,45.00,USD\n");
+        importFile("b.csv", "order_id,sold_at,amount,currency\n1001,2026-12-01,55.00,USD\n");
+        long id = openDiscrepancy("CONFLICTING_RECORD");
+        web.perform(get("/review/" + id).with(PAT)).andExpect(content().string(containsString("The recorded version is still in use.")));
+        web.perform(post("/review/" + id + "/use-new-version").with(PAT).with(csrf()).param("note", "Till was corrected"))
+                .andExpect(flash().attributeExists("notice"));
+        runJobs();
+        web.perform(get("/review/" + id).with(PAT)).andExpect(content().string(not(containsString("still in use"))))
+                .andExpect(content().string(containsString("The new version was put into use on ")));
+    }
+
+    @Test
     void settlingAsAGroupTwiceIsAnswered() throws Exception {
         importFile("s.csv", "order_id,sold_at,amount,currency\n1001,2026-12-03,4.50,USD\n1002,2026-12-03,4.50,USD\n");
         importFile("c.csv", "entry_id,type,created_at,gross,currency\nch_1,charge,2026-12-03,4.50,USD\nch_2,charge,2026-12-03,4.50,USD\n");
