@@ -478,6 +478,18 @@ class SettlementMatchingTest {
     }
 
     @Test
+    void aLineThatOnlySharesABankReferenceIsLeftOutIfItIsNotFromTheProcessor() {
+        ledger.descriptors("ExamplePay");
+        Payout payout = ledger.payout("po_1QWERTYU", "2026-12-01", "100.00", "CAFE1890");
+        BankLine exact = ledger.bank("2026-12-02", "100.00", "EXAMPLEPAY CAFE1890", null);
+        BankLine rent = ledger.bank("2026-12-03", "-900.00", "RENT CAFE1890 DECEMBER", null);
+        Outcome outcome = settlement();
+        assertMatched(outcome, MatchRule.REFERENCE, payout.ref(), exact.ref());
+        assertThat(outcome.discrepancies()).isEmpty();
+        assertThat(outcome.outOfScope()).containsExactly(rent.ref());
+    }
+
+    @Test
     void aBankReferenceStillShowsADepositMadeTwiceOrInParts() {
         Payout twice = ledger.payout("po_1QWERTYU", "2026-12-01", "100.00", "TRACE1890");
         ledger.bank("2026-12-02", "100.00", "EXAMPLEPAY TRACE1890", null);

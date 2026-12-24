@@ -305,6 +305,7 @@ final class SettlementMatcher {
     /**
      * A bank reference can be the shop's name on the statement and stand on every line. If one line has the exact amount of
      * the payout, others that have only that in common with it are taken for lines that name nothing.
+     * Those that do not look like the processor's are left out, as other such lines are.
      */
     private List<Deposit> withoutChanceNames(List<Batch> named, List<Deposit> naming) {
         Money expected = named.getFirst().expectedDeposit();
@@ -314,7 +315,14 @@ final class SettlementMatcher {
         }
         Map<Boolean, List<Deposit>> byChance = naming.stream()
                 .collect(Collectors.partitioningBy(deposit -> deposit.hits().onlyLoose() && !deposit.amount().equals(expected)));
-        byChance.get(true).forEach(deposit -> openDeposits.put(deposit.line().id(), new Deposit(deposit.line(), PayoutReferences.Hits.NONE)));
+        for (Deposit deposit : byChance.get(true)) {
+            if (looksLikeProcessor(deposit.line())) {
+                openDeposits.put(deposit.line().id(), new Deposit(deposit.line(), PayoutReferences.Hits.NONE));
+            } else {
+                openDeposits.remove(deposit.line().id());
+                results.leaveOut(deposit.line().ref());
+            }
+        }
         return byChance.get(false);
     }
 
