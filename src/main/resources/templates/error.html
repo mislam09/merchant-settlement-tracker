@@ -8,10 +8,10 @@
 </head>
 <body class="sign-in">
 <main>
-  <h1 th:text="${status == 404 ? 'There is nothing here' : status == 403 ? 'This form has expired' : status == 413 ? 'The file is too large' : 'Something went wrong'}">Something went wrong</h1>
+  <h1 th:text="${status == 404 ? 'There is nothing here' : status == 403 ? 'This form has expired' : status == 413 ? 'The upload is too large' : 'Something went wrong'}">Something went wrong</h1>
   <p th:if="${status == 404}">The address may be wrong, or the record no longer exists.</p>
   <p th:if="${status == 403}">Go back, reload the page and try again.</p>
-  <p th:if="${status == 413}">Files can be up to 25 MB. Split the export by month and import the parts.</p>
+  <p th:if="${status == 413}">Files can be up to 25 MB each and 200 MB together. Import fewer at once, or split a large export by month.</p>
   <p th:unless="${status == 404 or status == 403 or status == 413}">Nothing was changed. The details are in the application's log.</p>
   <p><a th:href="@{/review}">Go to review</a></p>
 </main>

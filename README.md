@@ -134,7 +134,7 @@ There is no TLS and no limit on sign-in attempts. If others should reach it, put
 - Months cannot be locked. A file that arrives late can change an earlier month's report.
 - Bank lines without an id are told apart by contents and count. If the same day is split over two files, and both hold an
   identical line, the second is taken for a repeat.
-- An uploaded file may have up to 25 MB.
+- An uploaded file may have up to 25 MB, and the files of one upload up to 200 MB together.
 - Each reconciliation reads the whole ledger, so its time grows with the total number of records. See the numbers below.
 
 ## Development

@@ -17,6 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.github.mislam09.settlement.IntegrationTest;
 import io.github.mislam09.settlement.csv.CsvReader;
+import jakarta.servlet.MultipartConfigElement;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -35,6 +36,8 @@ class WebTest extends IntegrationTest {
 
     private static final RequestPostProcessor PAT = user("pat");
 
+    @Autowired
+    private MultipartConfigElement upload;
     @Autowired
     private MockMvc web;
 
@@ -271,6 +274,12 @@ class WebTest extends IntegrationTest {
                 .param("saleWindowMinutes", "15")).andExpect(flash().attribute("problem", containsString("America/Chicago")));
         assertThat(jdbc.queryForObject("select business_zone from settings", String.class)).isEqualTo("America/Chicago");
         assertThat(jdbc.queryForObject("select sold_on::text from sales", String.class)).isEqualTo("2026-11-30");
+    }
+
+    @Test
+    void severalFilesOfTheAllowedSizeFitIntoOneUpload() {
+        assertThat(upload.getMaxFileSize()).isEqualTo(25L << 20);
+        assertThat(upload.getMaxRequestSize()).isGreaterThanOrEqualTo(8 * upload.getMaxFileSize());
     }
 
     /** The script does not reload a page with paragraphs of this kind, so that the messages can be read. */
