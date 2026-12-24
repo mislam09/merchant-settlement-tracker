@@ -63,6 +63,7 @@ class ImportController {
                 ImportService.Receipt receipt = service.accept(name, file.getBytes(), format, user.getName());
                 if (receipt.repeated()) {
                     notices.add(name + " was imported before, so nothing was changed.");
+                    redirect.addFlashAttribute("keep", true);
                 } else {
                     accepted.add(name);
                 }

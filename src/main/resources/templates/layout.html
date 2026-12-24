@@ -28,7 +28,7 @@
   <a th:href="${path}">Reload</a>
 </p>
 <main id="content">
-  <p class="notice" role="status" th:if="${notice}" th:text="${notice}"></p>
+  <p class="notice" role="status" th:if="${notice}" th:text="${notice}" th:attr="data-keep=${keep}"></p>
   <p class="problem" role="alert" th:if="${problem}" th:text="${problem}"></p>
   <div class="problem" role="alert" th:if="${jobs != null and jobs.reconcileError() != null}">
     <p>The last reconciliation stopped, so the figures here may be out of date. <span th:text="${jobs.reconcileError()}"></span></p>

@@ -273,6 +273,20 @@ class WebTest extends IntegrationTest {
         assertThat(jdbc.queryForObject("select sold_on::text from sales", String.class)).isEqualTo("2026-11-30");
     }
 
+    /** The script does not reload a page with paragraphs of this kind, so that the messages can be read. */
+    @Test
+    void showsWhichFileWasRefusedWhileTheOthersAreImported() throws Exception {
+        var answer = web.perform(multipart("/imports").file(file("a.csv", "order_id,sold_at,amount,currency\n1,2026-12-01,5.00,USD\n"))
+                .file(file("bank-de.csv", "Buchungstag,Betrag\n1,2\n")).param("format", "").with(PAT).with(csrf())).andReturn();
+        web.perform(get("/imports").with(PAT).flashAttrs(answer.getFlashMap())).andExpect(content().string(containsString("data-busy")))
+                .andExpect(content().string(containsString("<p class=\"problem\" role=\"alert\">bank-de.csv does not")))
+                .andExpect(content().string(not(containsString("data-keep"))));
+        var repeated = web.perform(multipart("/imports").file(file("a.csv", "order_id,sold_at,amount,currency\n1,2026-12-01,5.00,USD\n"))
+                .file(file("b.csv", "order_id,sold_at,amount,currency\n2,2026-12-01,5.00,USD\n")).param("format", "").with(PAT).with(csrf())).andReturn();
+        web.perform(get("/imports").with(PAT).flashAttrs(repeated.getFlashMap())).andExpect(content().string(
+                containsString("<p class=\"notice\" role=\"status\" data-keep=\"true\">b.csv is being imported. a.csv was imported before")));
+    }
+
     private static MockMultipartFile file(String name, String content) throws IOException {
         return new MockMultipartFile("files", name, "text/csv", content.getBytes(StandardCharsets.UTF_8));
     }
