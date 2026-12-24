@@ -165,6 +165,19 @@ class SalesMatchingTest {
         assertMatched(sales(), MatchRule.REFERENCE, sale.ref());
     }
 
+    /** Without the sale, nothing shows that the two charges belong together. */
+    @Test
+    void refundsByOrderNumberGoToTheChargesThatStillHaveSomethingToReturn() {
+        ledger.charge("ch_1", "1001", "2026-12-01T10:00", "30.00", "0", null);
+        ledger.charge("ch_2", "1001", "2026-12-01T10:05", "20.00", "0", null);
+        ledger.entry("re_1", EntryType.REFUND, "1001", null, "2026-12-05T09:00", "-30.00", "0", null);
+        ledger.entry("re_2", EntryType.REFUND, "1001", null, "2026-12-05T09:05", "-20.00", "0", null);
+        assertThat(types(sales())).doesNotContain(DiscrepancyType.OVER_REFUNDED);
+
+        ledger.entry("re_3", EntryType.REFUND, "1001", null, "2026-12-06T09:00", "-5.00", "0", null);
+        assertThat(types(sales())).as("more than both charges").contains(DiscrepancyType.OVER_REFUNDED);
+    }
+
     @Test
     void reportsAPaymentThatWasBothRefundedAndChargedBack() {
         ledger.sale("1001", "2026-12-01T10:00", "45.00");

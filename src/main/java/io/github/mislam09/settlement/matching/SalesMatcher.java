@@ -278,28 +278,42 @@ final class SalesMatcher {
 
     private void attachReturns() {
         Map<String, Entry> chargeById = new HashMap<>();
-        Map<String, Entry> chargeByOrder = new HashMap<>();
+        Map<String, List<Entry>> chargesByOrder = new HashMap<>();
         ledger.entries().stream().filter(e -> e.type() == EntryType.CHARGE).forEach(charge -> {
             chargeById.put(charge.entryId(), charge);
             if (charge.orderRef() != null) {
-                chargeByOrder.putIfAbsent(charge.orderRef(), charge);
+                chargesByOrder.computeIfAbsent(charge.orderRef(), order -> new ArrayList<>()).add(charge);
             }
         });
         Map<Long, Order> orderByCharge = new HashMap<>();
         orders.forEach(order -> order.charges().forEach(charge -> orderByCharge.put(charge.id(), order)));
 
-        for (Entry entry : ledger.entries()) {
-            if (!entry.type().isReturn() && entry.type() != EntryType.CHARGEBACK_REVERSAL) {
-                continue;
-            }
+        // An order can be paid in several charges, and a refund may name only the order. Those that name their charge go first.
+        Map<Long, Long> returned = new HashMap<>();
+        List<Entry> returns = ledger.entries().stream().filter(entry -> entry.type().isReturn() || entry.type() == EntryType.CHARGEBACK_REVERSAL)
+                .sorted(Comparator.comparing((Entry entry) -> !chargeById.containsKey(entry.parentRef())).thenComparing(Entry::date).thenComparing(Entry::id))
+                .toList();
+        for (Entry entry : returns) {
             Entry charge = Optional.ofNullable(chargeById.get(entry.parentRef()))
-                    .orElseGet(() -> chargeByOrder.get(entry.orderRef()));
+                    .orElseGet(() -> chargeFor(entry, chargesByOrder.getOrDefault(entry.orderRef(), List.of()), returned));
+            if (charge != null) {
+                returned.merge(charge.id(), -entry.gross().minor(), Long::sum);
+            }
             if (charge == null || !charge.currency().equals(entry.currency())) {
                 reportReturnWithoutCharge(entry);
             } else if (orderByCharge.containsKey(charge.id())) {
                 orderByCharge.get(charge.id()).returns().add(entry);
             }
         }
+    }
+
+    /** The first charge of the order that still has enough to return or, for a dispute that was won, enough to bring back. */
+    private static Entry chargeFor(Entry entry, List<Entry> charges, Map<Long, Long> returned) {
+        long amount = -entry.gross().minor();
+        return charges.stream().filter(charge -> {
+            long after = returned.getOrDefault(charge.id(), 0L) + amount;
+            return charge.currency().equals(entry.currency()) && after >= 0 && after <= charge.gross().minor();
+        }).findFirst().orElse(charges.isEmpty() ? null : charges.getFirst());
     }
 
     private void judge(Order order) {
