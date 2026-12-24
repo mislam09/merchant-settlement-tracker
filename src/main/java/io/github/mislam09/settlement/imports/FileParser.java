@@ -213,6 +213,10 @@ final class FileParser {
             // Some processors list refunds as positive amounts and leave the sign to the type.
             gross = gross.negated();
             net = net == null ? null : net.minor() > 0 ? net.negated() : net;
+            // The fee that came back with the refund is then positive too. The net shows whether it did.
+            if (net != null && !gross.minus(fee).equals(net) && gross.plus(fee).equals(net)) {
+                fee = fee.negated();
+            }
         }
         if (fee.minor() < 0 || fee.minor() > 0 && !type.equals("CHARGE")) {
             fee = asCost(fee, gross, net, type.equals("CHARGE"));

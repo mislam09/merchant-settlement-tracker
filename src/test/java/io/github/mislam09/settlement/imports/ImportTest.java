@@ -317,6 +317,16 @@ class ImportTest extends IntegrationTest {
     }
 
     @Test
+    void readsTheReturnedFeeOfARefundTheSameWhicheverSignTheFileUses() {
+        String charges = "ch_1,charge,2026-12-01,1001,100.00,3.20,96.80,USD,\nch_2,charge,2026-12-01,1002,50.00,1.75,48.25,USD,\n";
+        importFile("p.csv", PROCESSOR + charges + "re_1,refund,2026-12-02,1002,50.00,1.75,48.25,USD,\nre_2,refund,2026-12-02,1002,-50.00,-1.75,-48.25,USD,\n"
+                + "re_3,refund,2026-12-02,1002,50.00,1.75,51.75,USD,\n");
+        assertThat(jdbc.queryForList("select fee_minor from processor_entries where type = 'REFUND' order by external_id", Long.class))
+                .as("the net shows whether the fee came back or was charged on top").containsExactly(-175L, -175L, 175L);
+        assertThat(openTypes()).doesNotContain("ENTRY_INCONSISTENT");
+    }
+
+    @Test
     void simultaneousOverlappingImportsNeitherDuplicateNorDeadlock() throws Exception {
         for (int file = 0; file < 4; file++) {
             int offset = file * 200;
