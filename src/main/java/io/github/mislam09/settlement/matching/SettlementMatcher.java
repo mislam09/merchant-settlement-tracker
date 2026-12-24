@@ -432,21 +432,33 @@ final class SettlementMatcher {
 
     /** The amounts differ here, so the shortened reference must fit one payout only. */
     private void matchByPartialReferenceOnly() {
-        for (Deposit deposit : List.copyOf(openDeposits.values())) {
+        Map<Batch, List<Deposit>> naming = new LinkedHashMap<>();
+        for (Deposit deposit : openDeposits.values()) {
             if (deposit.hits().shortened().size() != 1) {
                 continue;
             }
             Batch batch = batchByRecord.get(new RecordRef(RecordKind.PAYOUT, deposit.hits().shortened().iterator().next()));
             if (openBatches.contains(batch) && plausiblePart(batch, deposit)) {
-                String reason = "The bank line carries the start of the reference of " + batch.describe() + ", which fits no other payout.";
-                List<Batch> rivals = withTheExactAmountOf(deposit);
-                if (rivals.isEmpty()) {
-                    settle(MatchRule.PARTIAL_REFERENCE_ONLY, reason, null, List.of(batch), List.of(deposit));
-                } else {
-                    reportContradiction(reason, List.of(batch), List.of(deposit), rivals);
-                }
+                naming.computeIfAbsent(batch, named -> new ArrayList<>()).add(deposit);
             }
         }
+        naming.forEach((batch, deposits) -> {
+            if (!openBatches.contains(batch)) {
+                return;
+            }
+            String reason = (deposits.size() == 1 ? "The bank line carries" : deposits.size() + " bank lines carry")
+                    + " the start of the reference of " + batch.describe() + ", which fits no other payout.";
+            Set<Batch> rivals = new LinkedHashSet<>();
+            if (!sum(deposits.stream().map(Deposit::amount).toList(), batch.currency()).equals(batch.expectedDeposit())) {
+                deposits.forEach(deposit -> rivals.addAll(withTheExactAmountOf(deposit)));
+                rivals.remove(batch);
+            }
+            if (rivals.isEmpty()) {
+                settle(MatchRule.PARTIAL_REFERENCE_ONLY, reason, null, List.of(batch), deposits);
+            } else {
+                reportContradiction(reason, List.of(batch), deposits, rivals);
+            }
+        });
     }
 
     private List<Batch> withTheExactAmountOf(Deposit deposit) {

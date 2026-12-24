@@ -39,6 +39,19 @@ class SettlementMatchingTest {
     }
 
     @Test
+    void severalLinesWithOneShortenedReferenceAreJudgedTogetherInAnyOrder() {
+        Payout payout = ledger.payout("po_7Hq2LmXc91", "2026-12-01", "500.00", null);
+        BankLine larger = ledger.bank("2026-12-02", "300.00", "EXAMPLEPAY PO7HQ2LM", null);
+        BankLine smaller = ledger.bank("2026-12-03", "150.00", "EXAMPLEPAY PO7HQ2LM", null);
+        Discrepancy found = only(settlement(), DiscrepancyType.SHORT_DEPOSIT);
+        assertThat(found.expected()).isEqualTo(usd("500.00"));
+        assertThat(found.actual()).isEqualTo(usd("450.00"));
+        MatchGroup group = groupOf(settlement(), payout.ref(), Leg.SETTLEMENT);
+        assertThat(group.members()).extracting(MatchGroup.Member::ref).containsExactlyInAnyOrder(payout.ref(), larger.ref(), smaller.ref());
+        assertThat(group.reason()).startsWith("2 bank lines carry the start of the reference of ");
+    }
+
+    @Test
     void theDepositIsTheBatchNetOfFeesRefundsAndChargebacks() {
         ledger.charge("ch_1", "1", "2026-12-01T10:00", "100.00", "3.20", "po_7Hq2LmXc91");
         ledger.charge("ch_2", "2", "2026-12-01T11:00", "50.00", "1.75", "po_7Hq2LmXc91");
