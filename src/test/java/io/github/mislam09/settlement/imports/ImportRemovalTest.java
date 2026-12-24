@@ -24,6 +24,7 @@ class ImportRemovalTest extends IntegrationTest {
 
     private static final String SALES = "order_id,sold_at,amount,currency\n";
     private static final String ENTRIES = "entry_id,type,created_at,order_id,gross,fee,currency,payout_id\n";
+    private static final String ENTRIES_WITHOUT_PAYOUT_IDS = "entry_id,type,created_at,order_id,gross,fee,currency\n";
     private static final String PAYOUTS = "payout_id,initiated_on,amount,currency,bank_reference\n";
     private static final String BANK = "booked_on,description,amount,currency\n";
 
@@ -98,6 +99,18 @@ class ImportRemovalTest extends IntegrationTest {
     }
 
     @Test
+    void forgetsThatTheFileHadAColumnForThePayoutId() {
+        importFile("entries.csv", ENTRIES_WITHOUT_PAYOUT_IDS + "ch_1,charge,2026-12-01,,50.00,0,USD\nch_2,charge,2026-12-02,,60.00,0,USD\n");
+        importFile("bank.csv", BANK + "2026-12-01,RENT,-900.00,USD\n2026-12-03,EXAMPLEPAY,60.00,USD\n2026-12-31,FEE,-1.00,USD\n");
+        assertThat(openTypes()).containsExactly("NOT_PAID_OUT");
+        List<String> before = ledger();
+        ImportView blank = importFile("blank.csv", ENTRIES + "ch_1,charge,2026-12-01,,50.00,0,USD,\nch_2,charge,2026-12-02,,60.00,0,USD,\n");
+        assertThat(openTypes()).as("a newer export will tell").isEmpty();
+        remove(blank);
+        assertThat(ledger()).isEqualTo(before);
+    }
+
+    @Test
     void anImportThatCannotBeRemovedStays() {
         ImportView done = importFile("sales.csv", SALES + "1001,2026-12-01,5.00,USD\n");
         jdbc.execute("create rule keep as on delete to sales do instead select 1/0");
@@ -126,7 +139,23 @@ class ImportRemovalTest extends IntegrationTest {
     @MethodSource("seeds")
     void leavesTheSameLedgerAsWithoutTheFile(long seed) {
         Random random = new Random(seed);
-        List<Upload> uploads = IntStream.range(0, 5).mapToObj(i -> upload(i, random)).distinct().toList();
+        leavesTheSameLedger(IntStream.range(0, 5).mapToObj(i -> upload(i, random)).toList(), random);
+    }
+
+    @ParameterizedTest
+    @MethodSource("seeds")
+    void leavesTheSameLedgerIfSomeFilesHaveNoPayoutIds(long seed) {
+        Random random = new Random(seed);
+        leavesTheSameLedger(IntStream.range(0, 5).mapToObj(i -> upload(i, random))
+                .map(upload -> random.nextBoolean() ? upload : withoutPayoutIds(upload)).toList(), random);
+    }
+
+    private static Upload withoutPayoutIds(Upload upload) {
+        return !upload.content().startsWith(ENTRIES) ? upload : new Upload(upload.name(),
+                ENTRIES_WITHOUT_PAYOUT_IDS + upload.content().substring(ENTRIES.length()).replaceAll("(?m),[^,\n]*$", ""));
+    }
+
+    private void leavesTheSameLedger(List<Upload> uploads, Random random) {
         int unwanted = random.nextInt(uploads.size());
 
         List<ImportView> imported = new ArrayList<>();

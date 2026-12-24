@@ -99,16 +99,16 @@ public class ImportRemoval {
 
     /**
      * An import touches the records it was the first to bring and those it disagreed with. If it also filled blanks,
-     * any of its rows may have done so.
+     * any of its rows may have done so. If it has payout ids, every entry in it counts as listed with them.
      */
     private void collectTouched(long importId, RecordTable table) {
         jdbc.execute("truncate touched, decided");
         jdbc.update("insert into touched select external_id, id from " + table.tableName() + " where import_id = ? or external_id in "
                 + "(select external_id from record_conflicts where kind = ? and import_id = ?)"
                 + (table == RecordTable.PAYOUTS ? " or external_id in (select external_id from mentioned)" : ""), importId, table.kind().name(), importId);
-        boolean filledBlanks = jdbc.queryForObject("select rows_completed > 0 and kind = ? from imports where id = ?", Boolean.class,
-                table.kind().name(), importId);
-        if (filledBlanks) {
+        boolean anyRow = jdbc.queryForObject("select (rows_completed > 0 or kind = 'PROCESSOR' and not without_payout_ids) and kind = ? "
+                + "from imports where id = ?", Boolean.class, table.kind().name(), importId);
+        if (anyRow) {
             List<Object[]> ids = files.parseAgain(importId).rows().stream().map(ParsedRow::externalId).distinct().map(id -> new Object[]{id}).toList();
             jdbc.batchUpdate("insert into touched select external_id, id from " + table.tableName() + " where external_id = ? on conflict do nothing", ids);
         }
