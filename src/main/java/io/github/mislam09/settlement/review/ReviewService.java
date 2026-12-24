@@ -176,7 +176,7 @@ public class ReviewService {
                         .params(linkId, leg.name(), ref.kind().name(), ref.id()).update();
             }
         } catch (DuplicateKeyException e) {
-            throw new ReviewException("One of the chosen records is already linked by hand. Remove that link first.", e);
+            throw alreadyLinked(e);
         }
         log(discrepancyId, user, "LINKED", note);
         jobs.requestReconciliation();
@@ -205,12 +205,20 @@ public class ReviewService {
         }
         Leg leg = Leg.valueOf(jdbc.sql("select leg from discrepancies where id = ?").param(id).query(String.class).single());
         long linkId = createLink(leg, true, note, user);
-        jdbc.sql("""
-                        insert into manual_link_records (link_id, leg, record_kind, record_id)
-                        select ?, ?, record_kind, record_id from discrepancy_records where discrepancy_id = ?""")
-                .params(linkId, leg.name(), id).update();
+        try {
+            jdbc.sql("""
+                            insert into manual_link_records (link_id, leg, record_kind, record_id)
+                            select ?, ?, record_kind, record_id from discrepancy_records where discrepancy_id = ?""")
+                    .params(linkId, leg.name(), id).update();
+        } catch (DuplicateKeyException e) {
+            throw alreadyLinked(e);
+        }
         log(id, user, "SETTLED AS A GROUP", note);
         jobs.requestReconciliation();
+    }
+
+    private static ReviewException alreadyLinked(DuplicateKeyException e) {
+        return new ReviewException("One of the chosen records is already linked by hand. Remove that link first.", e);
     }
 
     static boolean canSettleAsGroup(DiscrepancyType type) {

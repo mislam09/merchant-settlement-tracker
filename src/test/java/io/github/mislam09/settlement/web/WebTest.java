@@ -238,6 +238,18 @@ class WebTest extends IntegrationTest {
         assertThat(jdbc.queryForObject("select default_currency from settings", String.class)).isEqualTo(saved);
     }
 
+    @Test
+    void settlingAsAGroupTwiceIsAnswered() throws Exception {
+        importFile("s.csv", "order_id,sold_at,amount,currency\n1001,2026-12-03,4.50,USD\n1002,2026-12-03,4.50,USD\n");
+        importFile("c.csv", "entry_id,type,created_at,gross,currency\nch_1,charge,2026-12-03,4.50,USD\nch_2,charge,2026-12-03,4.50,USD\n");
+        long id = openDiscrepancy("AMBIGUOUS_CHARGE");
+        String seen = jdbc.queryForObject("select fingerprint from discrepancies where id = ?", String.class, id);
+        MockHttpServletRequestBuilder settle = post("/review/" + id + "/settle-as-group").with(PAT).with(csrf()).param("seen", seen).param("note", "Coffee");
+        web.perform(settle).andExpect(flash().attributeExists("notice"));
+        web.perform(settle).andExpect(redirectedUrl("/review/" + id)).andExpect(flash().attribute("problem", containsString("already linked by hand")));
+        assertThat(count("manual_links")).isEqualTo(1);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"UTC+9", "+05:30", "GMT-3", "Z"})
     void refusesATimeZoneThatIsNotAName(String zone) throws Exception {
