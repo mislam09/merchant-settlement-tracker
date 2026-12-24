@@ -126,6 +126,9 @@ There is no TLS and no limit on sign-in attempts. If others should reach it, put
 - Entries without a `payout_id` that match no bank line are taken to be in a reported payout if the payout report covers any
   of the five business days after them. They are then left out of the balance, and the monthly report shows how many there
   are. So if such a payout never arrives and is missing from the payout report too, nothing says so.
+- If processor exports do not overlap, an entry that was still blank may be left out of the balance while its payout is
+  counted with its other entries only. The closing balance is then wrong by that entry, and can be negative, until an export
+  that lists the entry again is imported.
 - Without a payout report, a payout counts as sent on the day of its last entry. If your processor holds money for a few
   days, add them to the days until a payout reaches the bank in Settings.
 - Months cannot be locked. A file that arrives late can change an earlier month's report.
