@@ -92,6 +92,24 @@ class CoverageTest extends IntegrationTest {
                 .containsExactly(5000L, 6000L);
     }
 
+    /** Some processors export each currency into a file of its own. */
+    @Test
+    void aProcessorFileSpeaksOnlyForTheCurrenciesInIt() {
+        String header = "entry_id,type,created_at,gross,currency,payout_id\n";
+        importFile("eur-11.csv", header + "ch_1,charge,2026-11-02,20.00,EUR,po_Nov00002\nch_2,charge,2026-11-30,80.00,EUR,\n");
+        importFile("payouts.csv", "payout_id,initiated_on,amount,currency\npo_Nov00002,2026-11-02,20.00,EUR\npo_Dec00001,2026-12-01,80.00,EUR\n");
+        importFile("bank.csv", BANK + "2026-11-03,EXAMPLEPAY,20.00,EUR\n2026-12-02,EXAMPLEPAY,80.00,EUR\n2026-12-15,EXAMPLEPAY,55.00,EUR\n");
+        assertThat(openTypes()).isEmpty();
+
+        importFile("usd.csv", header + "ch_3,charge,2026-11-02,30.00,USD,po_Nov00003\nch_4,charge,2026-12-31,40.00,USD,po_Dec00031\n");
+        assertThat(openTypes()).as("no file has EUR entries for December").isEmpty();
+        assertThat(jdbc.queryForList("select reason from match_groups where state = 'WAITING' and reason like '%leaves 2026-12-15 open%'", String.class))
+                .singleElement().asString().contains("EUR processor records cover 2026-11-02 to 2026-12-01");
+
+        importFile("eur-12.csv", header + "ch_2,charge,2026-11-30,80.00,EUR,po_Dec00001\nch_5,charge,2026-12-31,10.00,EUR,\n");
+        assertThat(openTypes()).containsExactly("UNEXPECTED_DEPOSIT");
+    }
+
     @Test
     void aForgottenWeekIsNotCovered() {
         importFile("payouts.csv", "payout_id,initiated_on,amount,currency\npo_Nov00020,2026-11-20,99.00,USD\npo_Nov00023,2026-11-23,98.00,USD\n");

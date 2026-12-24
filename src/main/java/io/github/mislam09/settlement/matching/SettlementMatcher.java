@@ -84,8 +84,8 @@ final class SettlementMatcher {
     private final Map<String, List<DateRange>> unexplainedArrivals = new HashMap<>();
     /** Currencies in which some entries come from a file without payout ids. */
     private final Set<String> withoutPayoutIds;
-    private final Periods processorCovered;
-    private final Periods entriesCovered;
+    private final Map<String, Periods> processorCovered = new HashMap<>();
+    private final Map<String, Periods> entriesCovered = new HashMap<>();
     private final Map<String, Periods> payoutsCovered = new HashMap<>();
     private final Map<String, Periods> bankCovered = new HashMap<>();
 
@@ -95,8 +95,6 @@ final class SettlementMatcher {
         this.results = results;
         this.payouts = withoutBareNames(ledger);
         this.withoutPayoutIds = ledger.entries().stream().filter(entry -> !entry.payoutKnown()).map(Entry::currency).collect(Collectors.toSet());
-        this.processorCovered = ledger.coverage().ofProcessor(rules.calendar());
-        this.entriesCovered = ledger.coverage().of(RecordKind.ENTRY, rules.calendar());
         buildBatches();
     }
 
@@ -191,7 +189,7 @@ final class SettlementMatcher {
 
     /** How far the file runs that has the latest news of this day's entries. */
     private LocalDate listedUntil(Batch day) {
-        return ledger.coverage().payoutIdsListedUntil(day.date()).orElse(day.date());
+        return ledger.coverage().payoutIdsListedUntil(day.date(), day.currency()).orElse(day.date());
     }
 
     /**
@@ -586,11 +584,20 @@ final class SettlementMatcher {
         return bankCovered.computeIfAbsent(currency, of -> ledger.coverage().of(RecordKind.BANK_LINE, of, rules.calendar()));
     }
 
+    private Periods processorCovered(String currency) {
+        return processorCovered.computeIfAbsent(currency, of -> ledger.coverage().ofProcessor(of, rules.calendar()));
+    }
+
+    private Periods entriesCovered(String currency) {
+        return entriesCovered.computeIfAbsent(currency, of -> ledger.coverage().of(RecordKind.ENTRY, of, rules.calendar()));
+    }
+
     private void judgeUnmatched(Deposit deposit) {
         BankLine line = deposit.line();
-        boolean mayBeExplainedLater = unexplainedArrivals.getOrDefault(line.amount().currency(), List.of()).stream()
+        String currency = line.amount().currency();
+        boolean mayBeExplainedLater = unexplainedArrivals.getOrDefault(currency, List.of()).stream()
                 .anyMatch(dates -> dates.contains(line.date()));
-        Periods known = mayBeExplainedLater ? payoutsCovered.get(line.amount().currency()) : processorCovered;
+        Periods known = mayBeExplainedLater ? payoutsCovered.get(currency) : processorCovered(currency);
         Optional<DateRange> covered = known.around(line.date());
         String reason;
         if (covered.isPresent()) {
@@ -605,8 +612,8 @@ final class SettlementMatcher {
                     List.of(new Effect(groupKey(deposit), line.amount().negated(), line.date())), line.date()));
         } else {
             reason = mayBeExplainedLater ? "It may pay out entries that have no payout id in the imported files." + NEWER_EXPORT
-                    : known.isEmpty() ? "No processor records have been imported yet."
-                    : "The imported processor records cover " + known + ", which leaves " + line.date() + " open.";
+                    : known.isEmpty() ? "No " + currency + " processor records have been imported yet."
+                    : "The imported " + currency + " processor records cover " + known + ", which leaves " + line.date() + " open.";
         }
         results.add(single(deposit, covered.isPresent() ? State.DISCREPANT : State.WAITING, reason));
     }
@@ -672,7 +679,7 @@ final class SettlementMatcher {
         Payout payout = batch.payout();
         Money stated = payout.amount();
         if (batch.entries().isEmpty()) {
-            if (entriesCovered.around(batch.date()).isPresent() && !withoutPayoutIds.contains(batch.currency()) && !mayLackEntries(batch)) {
+            if (entriesCovered(batch.currency()).around(batch.date()).isPresent() && !withoutPayoutIds.contains(batch.currency()) && !mayLackEntries(batch)) {
                 results.add(discrepancy(DiscrepancyType.PAYOUT_COMPOSITION, Leg.SETTLEMENT, batch.key(),
                         "The processor paid out " + stated + ", but no entry carries this payout id, so its make-up cannot be checked.",
                         null, stated, List.of(), List.of(payout.ref()), List.of(), date));

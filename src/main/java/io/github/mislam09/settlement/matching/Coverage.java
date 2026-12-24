@@ -22,20 +22,20 @@ public record Coverage(List<Source> files) {
         return periods(file -> file.kind() == kind, calendar);
     }
 
-    /** Each currency has a bank account and payouts of its own. */
+    /** Each currency has a bank account and payouts of its own, and may have its own processor files. */
     Periods of(RecordKind kind, String currency, BusinessCalendar calendar) {
         return periods(file -> file.kind() == kind && file.currency().equals(currency), calendar);
     }
 
-    /** How far the longest single file runs that lists the entries of this date with their payout ids. */
-    Optional<LocalDate> payoutIdsListedUntil(LocalDate date) {
-        return files.stream().filter(file -> file.payoutIds() && file.dates().contains(date)).map(file -> file.dates().last())
-                .max(Comparator.naturalOrder());
+    /** How far the longest single file runs that lists the entries of this date and currency with their payout ids. */
+    Optional<LocalDate> payoutIdsListedUntil(LocalDate date, String currency) {
+        return files.stream().filter(file -> file.payoutIds() && file.currency().equals(currency) && file.dates().contains(date))
+                .map(file -> file.dates().last()).max(Comparator.naturalOrder());
     }
 
     /** The processor tells of payouts in its report on them and in the entries. */
-    Periods ofProcessor(BusinessCalendar calendar) {
-        return periods(file -> file.kind() == RecordKind.ENTRY || file.kind() == RecordKind.PAYOUT, calendar);
+    Periods ofProcessor(String currency, BusinessCalendar calendar) {
+        return periods(file -> (file.kind() == RecordKind.ENTRY || file.kind() == RecordKind.PAYOUT) && file.currency().equals(currency), calendar);
     }
 
     private Periods periods(Predicate<Source> relevant, BusinessCalendar calendar) {
