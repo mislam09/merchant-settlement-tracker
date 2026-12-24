@@ -19,8 +19,7 @@ import org.springframework.stereotype.Component;
 @Component
 class RecordLoader {
 
-    /** @param changedAnything whether the ledger now differs */
-    record Counts(int added, int known, int completed, int conflicting, boolean changedAnything) {
+    record Counts(int added, int known, int completed, int conflicting) {
     }
 
     private final JdbcTemplate jdbc;
@@ -46,13 +45,11 @@ class RecordLoader {
         int completed = fillBlanks(table);
         int conflicting = recordConflicts(importId, table, notes);
         noteRepeats(notes);
-        boolean learned = false;
         if (table == RecordTable.ENTRIES) {
             createMentionedPayouts(importId);
-            learned = noteWhetherPayoutsAreKnown(importId, file.payoutIds());
+            noteWhetherPayoutsAreKnown(importId, file.payoutIds());
         }
-        return new Counts(added, file.rows().size() - added - completed - conflicting, completed, conflicting,
-                learned || added + completed + conflicting > 0);
+        return new Counts(added, file.rows().size() - added - completed - conflicting, completed, conflicting);
     }
 
     /** Records only the payouts that these rows of a file of entries mention. */
@@ -62,9 +59,9 @@ class RecordLoader {
     }
 
     /** Once a file with a column for the payout id has listed an entry, a blank means that it was not paid out yet. */
-    private boolean noteWhetherPayoutsAreKnown(long importId, boolean given) {
-        return jdbc.update("update processor_entries e set payout_known = ? from staged s where s.external_id = e.external_id "
-                + "and e.payout_known <> ? and (? or e.import_id = ?)", given, given, given, importId) > 0;
+    private void noteWhetherPayoutsAreKnown(long importId, boolean given) {
+        jdbc.update("update processor_entries e set payout_known = ? from staged s where s.external_id = e.external_id "
+                + "and e.payout_known <> ? and (? or e.import_id = ?)", given, given, given, importId);
     }
 
     private void stage(RecordTable table, List<ParsedRow> rows) {

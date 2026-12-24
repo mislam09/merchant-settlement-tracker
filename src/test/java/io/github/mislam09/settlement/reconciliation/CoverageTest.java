@@ -71,6 +71,27 @@ class CoverageTest extends IntegrationTest {
         assertThat(importQueries.coveredDates()).singleElement().satisfies(bank -> assertThat(bank.gaps()).isEmpty());
     }
 
+    /** This is how a gap is closed. The file adds no record, but what was waiting for those dates can now be judged. */
+    @Test
+    void aFileOfKnownRowsThatClosesAGapShowsWhatIsMissing() {
+        importFile("payouts.csv", "payout_id,initiated_on,amount,currency\npo_Dec00018,2026-12-18,99.00,USD\n");
+        importFile("a.csv", BANK + "2026-12-01,RENT,-900.00,USD\n2026-12-18,FEE,-1.00,USD\n");
+        importFile("b.csv", BANK + "2026-12-28,FEE,-1.00,USD\n2026-12-31,FEE,-1.00,USD\n");
+        assertThat(missingPayouts()).isEmpty();
+        assertThat(importFile("c.csv", BANK + "2026-12-18,FEE,-1.00,USD\n2026-12-28,FEE,-1.00,USD\n").added()).isZero();
+        assertThat(missingPayouts()).containsExactly("po_Dec00018");
+
+        String header = "entry_id,type,created_at,gross,currency,payout_id\n";
+        String first = "ch_1,charge,2026-12-01,50.00,USD,\nch_2,charge,2026-12-02,60.00,USD,\n";
+        String second = "ch_3,charge,2026-12-14,70.00,USD,\nch_4,charge,2026-12-18,80.00,USD,\n";
+        importFile("first.csv", header + first);
+        importFile("second.csv", header + second);
+        assertThat(openTypes()).doesNotContain("NOT_PAID_OUT");
+        assertThat(importFile("both.csv", header + first + second).added()).isZero();
+        assertThat(jdbc.queryForList("select expected_minor from discrepancies where type = 'NOT_PAID_OUT' order by 1", Long.class))
+                .containsExactly(5000L, 6000L);
+    }
+
     @Test
     void aForgottenWeekIsNotCovered() {
         importFile("payouts.csv", "payout_id,initiated_on,amount,currency\npo_Nov00020,2026-11-20,99.00,USD\npo_Nov00023,2026-11-23,98.00,USD\n");

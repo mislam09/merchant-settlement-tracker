@@ -106,9 +106,8 @@ public class ImportService implements JobHandler {
                 .params(parsed.charset(), counts.added(), counts.known(), counts.completed(), counts.conflicting(),
                         rejected, parsed.ignoredColumns().toArray(String[]::new), kind == ImportKind.PROCESSOR && !parsed.payoutIds(),
                         importId).update();
-        if (counts.changedAnything()) {
-            jobs.requestReconciliation();
-        }
+        // Even a file without a new record can cover dates that no other file covers.
+        jobs.requestReconciliation();
     }
 
     @Override
