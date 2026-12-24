@@ -1,6 +1,7 @@
 package io.github.mislam09.settlement.web;
 
 import io.github.mislam09.settlement.csv.CsvWriter;
+import io.github.mislam09.settlement.imports.ImportKind;
 import io.github.mislam09.settlement.matching.DiscrepancyType;
 import io.github.mislam09.settlement.matching.Leg;
 import io.github.mislam09.settlement.matching.MatchRule;
@@ -71,6 +72,8 @@ class ReviewController {
         model.addAttribute("families", queries.openByFamily());
         model.addAttribute("currencies", queries.currencies());
         model.addAttribute("months", queries.months());
+        model.addAttribute("kindsNotImported", queries.kindsNotImported());
+        model.addAttribute("nothingImported", queries.kindsNotImported().size() == ImportKind.values().length);
         return "review";
     }
 

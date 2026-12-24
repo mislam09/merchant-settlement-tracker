@@ -53,14 +53,16 @@
   </form>
 
   <div class="blank" th:if="${page.total() == 0}">
-    <th:block th:if="${months.isEmpty()}">
+    <th:block th:if="${nothingImported and months.isEmpty()}">
       <h2>Nothing to review yet</h2>
       <p>Import your sales, the processor's entries and payouts, and your bank statement. What does not add up is listed here.</p>
       <a class="button primary" th:href="@{/imports}">Import files</a>
     </th:block>
-    <th:block th:unless="${months.isEmpty()}">
-      <h2 th:text="${status == 'OPEN' and !filter.narrowed ? 'Everything is explained' : 'Nothing matches this filter'}"></h2>
-      <p>Accepted and resolved items can be found with the status filter.</p>
+    <th:block th:unless="${nothingImported and months.isEmpty()}">
+      <h2 th:text="${status != 'OPEN' or filter.narrowed ? 'Nothing matches this filter' : jobs != null and jobs.busy() ? 'Not everything is reconciled yet' : 'Everything is explained'}"></h2>
+      <p th:unless="${kindsNotImported.isEmpty()}">Not imported yet: <span th:each="kind, at : ${kindsNotImported}" th:text="${kind.label() + (at.last ? '.' : ', ')}" th:remove="tag"></span>
+        What depends on those files cannot be checked without them.</p>
+      <p th:unless="${months.isEmpty()}">Accepted and resolved items can be found with the status filter.</p>
     </th:block>
   </div>
 

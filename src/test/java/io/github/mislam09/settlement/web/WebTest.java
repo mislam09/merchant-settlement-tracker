@@ -242,6 +242,22 @@ class WebTest extends IntegrationTest {
     }
 
     @Test
+    void saysThatEverythingIsExplainedWhenNothingWasEverWrong() throws Exception {
+        web.perform(get("/review").with(PAT)).andExpect(content().string(containsString("Nothing to review yet")));
+        importFile("s.csv", "order_id,sold_at,amount,currency\n1001,2026-12-01,45.00,USD\n");
+        web.perform(get("/review").with(PAT)).andExpect(content().string(not(containsString("Nothing to review yet"))))
+                .andExpect(content().string(containsString("Not imported yet: Processor entries, Payouts, Bank statement.")));
+        importFile("c.csv", "entry_id,type,created_at,order_id,gross,fee,net,currency,payout_id\nch_1,charge,2026-12-01,1001,45.00,0,45.00,USD,po_7Hq2LmXc91\n");
+        importFile("p.csv", "payout_id,initiated_on,amount,currency\npo_7Hq2LmXc91,2026-12-02,45.00,USD\n");
+        importFile("b.csv", "booked_on,description,amount,currency\n2026-12-03,EXAMPLEPAY PO_7HQ2LMXC91,45.00,USD\n");
+        assertThat(count("discrepancies")).isZero();
+        web.perform(get("/review").with(PAT)).andExpect(content().string(containsString("Everything is explained")))
+                .andExpect(content().string(not(containsString("Not imported yet"))));
+        jobs.requestReconciliation();
+        web.perform(get("/review").with(PAT)).andExpect(content().string(containsString("Not everything is reconciled yet")));
+    }
+
+    @Test
     void theCountsOfAReportLeadToTheMatchesBehindThem() throws Exception {
         importFile("p.csv", "payout_id,initiated_on,amount,currency\npo_7Hq2LmXc91,2026-11-10,45.00,USD\npo_9Kd4RtYw33,2026-12-10,46.00,USD\npo_3Zx8VbNm55,2026-12-10,47.00,EUR\n");
         importFile("b.csv", "booked_on,description,amount,currency\n2026-11-12,EXAMPLEPAY PO_7HQ2LMXC91,45.00,USD\n2026-12-11,EXAMPLEPAY PO_9KD4RTYW33,46.00,USD\n"

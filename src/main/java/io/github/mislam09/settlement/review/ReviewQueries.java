@@ -1,5 +1,6 @@
 package io.github.mislam09.settlement.review;
 
+import io.github.mislam09.settlement.imports.ImportKind;
 import io.github.mislam09.settlement.matching.DiscrepancyType;
 import io.github.mislam09.settlement.matching.Leg;
 import io.github.mislam09.settlement.matching.MatchGroup;
@@ -133,6 +134,12 @@ public class ReviewQueries {
                         select distinct currency from (select expected_currency as currency from discrepancies
                             union select actual_currency from discrepancies) c where currency is not null order by currency""")
                 .query(String.class).list();
+    }
+
+    /** The kinds of file of which none is imported. */
+    public List<ImportKind> kindsNotImported() {
+        List<String> imported = jdbc.sql("select distinct kind from imports where status = 'DONE'").query(String.class).list();
+        return Arrays.stream(ImportKind.values()).filter(kind -> !imported.contains(kind.name())).toList();
     }
 
     public List<YearMonth> months() {
